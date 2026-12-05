@@ -599,6 +599,7 @@ networks:
         return "<tr>" +
           "<td><strong>" + esc(j.name) + "</strong><br><span class=\"metric\">" + esc(j.command) + "</span></td>" +
           '<td><span class="metric">' + esc(j.schedule) + "</span></td>" +
+          '<td><span class="metric">' + esc(j.timeout_seconds) + "s</span></td>" +
           '<td><span class="metric">' + esc(next) + "</span></td>" +
           "<td>" + status + "</td>" +
           '<td class="row-actions">' +
@@ -634,6 +635,7 @@ networks:
         $("#job-name").value = j.name;
         $("#job-schedule").value = j.schedule;
         $("#job-command").value = j.command;
+        $("#job-timeout").value = j.timeout_seconds;
         $("#job-enabled").checked = j.enabled;
       } catch (e) {
         toast(e.message, "error");
@@ -643,6 +645,7 @@ networks:
       $("#job-name").value = "";
       $("#job-schedule").value = "";
       $("#job-command").value = "";
+      $("#job-timeout").value = 60;
       $("#job-enabled").checked = true;
     }
     $("#job-modal").classList.remove("hidden");
@@ -659,6 +662,7 @@ networks:
       name: $("#job-name").value.trim(),
       schedule: $("#job-schedule").value.trim(),
       command: $("#job-command").value,
+      timeout_seconds: parseInt($("#job-timeout").value, 10),
       enabled: $("#job-enabled").checked,
     };
     try {
@@ -711,7 +715,10 @@ networks:
       list.innerHTML = runs.map((r) => {
         const dur = ((new Date(r.ended_at) - new Date(r.started_at)) / 1000).toFixed(1);
         const cls = r.success ? "ok" : "fail";
-        const label = r.success ? "✔ sucesso" : "✖ falha (exit " + r.exit_code + ")";
+        let label;
+        if (r.success) label = "✔ sucesso";
+        else if (r.timed_out) label = "⏱ timeout";
+        else label = "✖ falha (exit " + r.exit_code + ")";
         const out = r.output && r.output.trim() !== ""
           ? '<div class="run-output">' + esc(r.output) + "</div>"
           : '<div class="run-output empty">(sem saída)</div>';

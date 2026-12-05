@@ -16,6 +16,8 @@ type Config struct {
 	StacksDir string
 	// DBFile é o caminho do banco de dados em YAML.
 	DBFile string
+	// RunsDir é o diretório do histórico de execuções dos jobs de cron.
+	RunsDir string
 	// Domain é o domínio público da aplicação (usado nas labels do Traefik).
 	Domain string
 	// TraefikNetwork é a rede docker compartilhada com o Traefik.
@@ -34,6 +36,7 @@ func Load() Config {
 		DataDir:        dataDir,
 		StacksDir:      getEnv("STACKS_DIR", filepath.Join(dataDir, "stacks")),
 		DBFile:         getEnv("DB_FILE", filepath.Join(dataDir, "db.yaml")),
+		RunsDir:        getEnv("RUNS_DIR", filepath.Join(dataDir, "runs")),
 		Domain:         getEnv("DOMAIN", "localhost"),
 		TraefikNetwork: getEnv("TRAEFIK_NETWORK", "traefik-proxy"),
 		CertResolver:   getEnv("TRAEFIK_CERT_RESOLVER", "letsencrypt"),

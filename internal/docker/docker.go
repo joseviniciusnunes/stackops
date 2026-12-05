@@ -58,10 +58,16 @@ func output(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, errors.New(msg)
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			return nil, err
 		}
-		return nil, err
+		if strings.Contains(msg, "permission denied") {
+			msg += "\n(o processo não tem acesso ao socket do docker: no container, confirme que " +
+				"/var/run/docker.sock está montado; rodando direto no host, adicione seu usuário ao " +
+				"grupo docker com `sudo usermod -aG docker $USER` e faça login novamente)"
+		}
+		return nil, errors.New(msg)
 	}
 	return out, nil
 }

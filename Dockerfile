@@ -19,14 +19,15 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
 # ---- runtime ----
 FROM alpine:3.21
 
-# UID/GID do usuário da aplicação. Devem bater com o dono da pasta ./data no
-# host (descubra com: stat -c '%u:%g' ./data) para que o container possa gravar
-# nela. Ajuste via PUID/PGID no .env.
+# UID/GID iniciais do usuário da aplicação. São apenas um ponto de partida: o
+# entrypoint (internal/entrypoint) ajusta esses valores em tempo de execução
+# para casar com o dono de /data e com o grupo do socket do docker.
 ARG PUID=1000
 ARG PGID=1000
 
-# docker CLI + plugin compose para gerenciar as stacks a partir do container
-RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose \
+# docker CLI + plugin compose para gerenciar as stacks a partir do container.
+# shadow fornece usermod/groupmod usados pelo entrypoint.
+RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose shadow \
     && (getent group "${PGID}" >/dev/null || addgroup -g "${PGID}" -S stackops) \
     && (getent passwd "${PUID}" >/dev/null || adduser -D -H -u "${PUID}" -G "$(getent group "${PGID}" | cut -d: -f1)" stackops)
 
@@ -37,11 +38,13 @@ ENV ADDR=:8080 \
     DATA_DIR=/data \
     STACKS_DIR=/data/stacks \
     DB_FILE=/data/db.yaml \
+    RUNS_DIR=/data/runs \
     TRAEFIK_NETWORK=traefik-proxy \
     TRAEFIK_CERT_RESOLVER=letsencrypt
 
 VOLUME ["/data"]
 EXPOSE 8080
 
-USER stackops
-ENTRYPOINT ["/app/stackops"]
+# inicia como root apenas para alinhar UID/GID com o host e então desce para o
+# usuário da aplicação (ver internal/entrypoint)
+ENTRYPOINT ["/app/stackops", "entrypoint"]

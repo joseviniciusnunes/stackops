@@ -11,7 +11,7 @@ env:
   IMAGE_NAME: ${{ github.repository }}
   # Versão da aplicação — altere aqui para lançar uma nova versão.
   # É usada nas tags da imagem e injetada no binário (GET /api/version).
-  VERSION: "1.1.0"
+  VERSION: "1.2.0"
 
 jobs:
   test:

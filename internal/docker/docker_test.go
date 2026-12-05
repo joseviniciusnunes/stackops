@@ -31,6 +31,21 @@ func TestOutputIncluiStderr(t *testing.T) {
 	if !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("erro deveria conter o stderr do docker, veio: %v", err)
 	}
+	if !strings.Contains(err.Error(), "docker.sock está montado") {
+		t.Errorf("erro de permissão deveria orientar sobre o socket montado, veio: %v", err)
+	}
+}
+
+func TestOutputErroSemDicaDePermissao(t *testing.T) {
+	fakeCommand(t, "", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock", 1)
+
+	_, err := output(context.Background(), "ps")
+	if err == nil {
+		t.Fatal("esperava erro")
+	}
+	if strings.Contains(err.Error(), "docker.sock está montado") {
+		t.Errorf("erro que não é de permissão não deveria sugerir ajuste de socket, veio: %v", err)
+	}
 }
 
 func TestOutputSucesso(t *testing.T) {

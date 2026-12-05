@@ -2,11 +2,23 @@ package cron
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/joseviniciusnunes/stackops/internal/runlog"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 )
+
+// newTestScheduler cria um scheduler com histórico em diretório temporário.
+func newTestScheduler(t *testing.T) *Scheduler {
+	t.Helper()
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return s
+}
 
 func TestValidate(t *testing.T) {
 	validos := []string{"* * * * *", "0 3 * * *", "*/15 * * * *", "@daily", "@hourly", "0 0 1 1 *"}
@@ -25,7 +37,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestUpsertEList(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 
 	if err := s.Upsert(store.Job{ID: "j1", Name: "backup", Schedule: "0 3 * * *", Command: "echo ok", Enabled: true}); err != nil {
 		t.Fatalf("Upsert: %v", err)
@@ -53,14 +65,14 @@ func TestUpsertEList(t *testing.T) {
 }
 
 func TestUpsertScheduleInvalido(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	if err := s.Upsert(store.Job{ID: "j1", Name: "x", Schedule: "invalido", Command: "echo"}); err == nil {
 		t.Fatal("agendamento inválido deveria ser rejeitado")
 	}
 }
 
 func TestDelete(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	_ = s.Upsert(store.Job{ID: "j1", Name: "x", Schedule: "@daily", Command: "echo", Enabled: true})
 	s.Delete("j1")
 	if _, ok := s.Get("j1"); ok {
@@ -72,7 +84,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestExecuteRegistraRun(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	_ = s.Upsert(store.Job{ID: "j1", Name: "echo", Schedule: "@daily", Command: "echo ola-mundo", Enabled: true})
 
 	s.execute("j1")
@@ -91,7 +103,7 @@ func TestExecuteRegistraRun(t *testing.T) {
 }
 
 func TestExecuteFalha(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	_ = s.Upsert(store.Job{ID: "j1", Name: "fail", Schedule: "@daily", Command: "exit 3", Enabled: true})
 
 	s.execute("j1")
@@ -106,18 +118,18 @@ func TestExecuteFalha(t *testing.T) {
 }
 
 func TestHistoricoLimitado(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	_ = s.Upsert(store.Job{ID: "j1", Name: "x", Schedule: "@daily", Command: "true", Enabled: true})
-	for i := 0; i < maxRunsPerJob+5; i++ {
+	for i := 0; i < runlog.MaxRuns+5; i++ {
 		s.execute("j1")
 	}
-	if got := len(s.Runs("j1")); got != maxRunsPerJob {
-		t.Fatalf("histórico deveria ser limitado a %d, obteve %d", maxRunsPerJob, got)
+	if got := len(s.Runs("j1")); got != runlog.MaxRuns {
+		t.Fatalf("histórico deveria ser limitado a %d, obteve %d", runlog.MaxRuns, got)
 	}
 }
 
 func TestLoadJobs(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	jobs := []store.Job{
 		{ID: "j1", Name: "a", Schedule: "@daily", Command: "echo", Enabled: true},
 		{ID: "j2", Name: "b", Schedule: "@hourly", Command: "echo", Enabled: false},
@@ -131,7 +143,7 @@ func TestLoadJobs(t *testing.T) {
 }
 
 func TestRunNowJobInexistente(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	if err := s.RunNow("nao-existe"); err == nil {
 		t.Fatal("RunNow de job inexistente deveria falhar")
 	}
@@ -165,7 +177,7 @@ func TestStorePersistenciaJobs(t *testing.T) {
 }
 
 func TestNextRunFuturo(t *testing.T) {
-	s := New()
+	s := newTestScheduler(t)
 	_ = s.Upsert(store.Job{ID: "j1", Name: "x", Schedule: "0 3 * * *", Command: "echo", Enabled: true})
 	next, ok := s.NextRun("j1")
 	if !ok {
@@ -176,5 +188,76 @@ func TestNextRunFuturo(t *testing.T) {
 	}
 	if next.Hour() != 3 || next.Minute() != 0 {
 		t.Fatalf("próxima execução deveria ser às 3h: %v", next)
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	if got := Timeout(store.Job{TimeoutSeconds: 90}); got != 90*time.Second {
+		t.Errorf("timeout do job deveria ser 90s, obteve %v", got)
+	}
+	// job sem timeout definido (criado antes do campo existir) usa o padrão
+	if got := Timeout(store.Job{}); got != DefaultTimeoutSeconds*time.Second {
+		t.Errorf("timeout padrão deveria ser %ds, obteve %v", DefaultTimeoutSeconds, got)
+	}
+}
+
+func TestValidateTimeout(t *testing.T) {
+	if err := ValidateTimeout(60); err != nil {
+		t.Errorf("timeout 60 deveria ser válido: %v", err)
+	}
+	for _, v := range []int{0, -1} {
+		if err := ValidateTimeout(v); err == nil {
+			t.Errorf("timeout %d deveria ser inválido", v)
+		}
+	}
+}
+
+func TestExecuteRespeitaTimeout(t *testing.T) {
+	s := newTestScheduler(t)
+	_ = s.Upsert(store.Job{
+		ID: "j1", Name: "lento", Schedule: "@daily",
+		Command: "sleep 5", Enabled: true, TimeoutSeconds: 1,
+	})
+
+	start := time.Now()
+	s.execute("j1")
+	elapsed := time.Since(start)
+
+	if elapsed > 3*time.Second {
+		t.Fatalf("execução deveria ser interrompida pelo timeout, levou %v", elapsed)
+	}
+	runs := s.Runs("j1")
+	if len(runs) != 1 {
+		t.Fatalf("esperava 1 execução, obteve %d", len(runs))
+	}
+	if runs[0].Success {
+		t.Fatalf("execução interrompida não deveria ter sucesso: %+v", runs[0])
+	}
+	if !runs[0].TimedOut {
+		t.Errorf("execução deveria estar marcada como timeout: %+v", runs[0])
+	}
+	if !strings.Contains(runs[0].Output, "[timeout]") {
+		t.Errorf("saída deveria indicar o timeout, veio: %q", runs[0].Output)
+	}
+}
+
+func TestExecuteFalhaNaoMarcaTimeout(t *testing.T) {
+	s := newTestScheduler(t)
+	_ = s.Upsert(store.Job{
+		ID: "j1", Name: "falha", Schedule: "@daily",
+		Command: "exit 7", Enabled: true, TimeoutSeconds: 30,
+	})
+
+	s.execute("j1")
+
+	runs := s.Runs("j1")
+	if len(runs) != 1 {
+		t.Fatalf("esperava 1 execução, obteve %d", len(runs))
+	}
+	if runs[0].TimedOut {
+		t.Errorf("falha do comando não deveria ser marcada como timeout: %+v", runs[0])
+	}
+	if runs[0].ExitCode != 7 {
+		t.Errorf("exit code deveria ser 7, obteve %d", runs[0].ExitCode)
 	}
 }

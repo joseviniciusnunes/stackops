@@ -32,22 +32,17 @@ services:
     build:
       context: .
       args:
+        # UID/GID iniciais; o entrypoint ajusta em runtime conforme o host
         PUID: ${PUID:-1000}
         PGID: ${PGID:-1000}
     container_name: stackops
     restart: unless-stopped
-    # roda com o mesmo UID/GID do dono da pasta ./data no host
-    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       DOMAIN: ${DOMAIN:-localhost}
       TRAEFIK_NETWORK: traefik-proxy
       TRAEFIK_CERT_RESOLVER: letsencrypt
       # segredo de assinatura dos tokens de sessão JWT (obrigatório, mín. 32 caracteres)
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
-    # acesso ao socket do docker: o GID deve bater com o grupo docker do host
-    # (descubra com: stat -c '%g' /var/run/docker.sock)
-    group_add:
-      - "${DOCKER_GID:-999}"
     volumes:
       # socket do docker para criar/gerenciar as stacks
       - /var/run/docker.sock:/var/run/docker.sock

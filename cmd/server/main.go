@@ -17,12 +17,22 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/config"
 	"github.com/joseviniciusnunes/stackops/internal/cron"
 	"github.com/joseviniciusnunes/stackops/internal/docker"
+	"github.com/joseviniciusnunes/stackops/internal/entrypoint"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/web"
 )
 
 func main() {
+	// Modo entrypoint: prepara UID/GID (dono de /data e grupo do socket do
+	// docker) e reexecuta o binário como o usuário da aplicação.
+	if len(os.Args) > 1 && os.Args[1] == "entrypoint" {
+		if err := entrypoint.Run(entrypoint.Default()); err != nil {
+			log.Fatalf("entrypoint: %v", err)
+		}
+		return
+	}
+
 	cfg := config.Load()
 
 	// erro de permissão aqui quase sempre é UID/GID do container diferente do
@@ -53,14 +63,16 @@ func main() {
 
 	runner := stack.NewRunner()
 
-	// avisa (sem abortar) quando o socket do docker não está acessível:
-	// normalmente DOCKER_GID divergente do grupo docker do host
+	// avisa (sem abortar) quando o socket do docker não está acessível
 	if err := docker.Ping(); err != nil {
 		log.Printf("AVISO: %v", err)
-		log.Printf("verifique se DOCKER_GID bate com o grupo do socket (stat -c '%%g' /var/run/docker.sock)")
+		log.Printf("no container, confirme que /var/run/docker.sock está montado (o entrypoint ajusta o grupo automaticamente)")
 	}
 
-	scheduler := cron.New()
+	scheduler, err := cron.New(cfg.RunsDir)
+	if err != nil {
+		log.Fatalf("erro ao inicializar histórico de execuções: %v", err)
+	}
 	if err := scheduler.Load(st.ListJobs()); err != nil {
 		log.Fatalf("erro ao carregar jobs de cron: %v", err)
 	}

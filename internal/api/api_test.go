@@ -28,10 +28,20 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 	if err != nil {
 		t.Fatalf("stack.NewManager: %v", err)
 	}
-	srv := NewServer(st, m, stack.NewRunner(), cron.New(), []byte("segredo-de-teste-com-32-caracteres!"))
+	srv := NewServer(st, m, stack.NewRunner(), newTestScheduler(t), []byte("segredo-de-teste-com-32-caracteres!"))
 	mux := http.NewServeMux()
 	srv.Routes(mux)
 	return srv, httptest.NewServer(mux)
+}
+
+// newTestScheduler cria um scheduler com histórico em diretório temporário.
+func newTestScheduler(t *testing.T) *cron.Scheduler {
+	t.Helper()
+	s, err := cron.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("cron.New: %v", err)
+	}
+	return s
 }
 
 // loginAs cria um usuário e retorna um client autenticado com o cookie de sessão.
@@ -532,4 +542,67 @@ func TestUpdateStackInativaApenasPull(t *testing.T) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func TestCronJobTimeoutObrigatorio(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	// sem timeout: deve ser rejeitado
+	res, err := client.Post(ts.URL+"/api/cron", "application/json",
+		strings.NewReader(`{"name":"j","schedule":"@daily","command":"echo","enabled":true}`))
+	if err != nil {
+		t.Fatalf("POST cron: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("job sem timeout deveria ser rejeitado, obteve %d", res.StatusCode)
+	}
+
+	// timeout zero ou negativo: deve ser rejeitado
+	for _, body := range []string{
+		`{"name":"j","schedule":"@daily","command":"echo","enabled":true,"timeout_seconds":0}`,
+		`{"name":"j","schedule":"@daily","command":"echo","enabled":true,"timeout_seconds":-5}`,
+	} {
+		res, err := client.Post(ts.URL+"/api/cron", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST cron: %v", err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("timeout inválido (%s) deveria ser rejeitado, obteve %d", body, res.StatusCode)
+		}
+	}
+
+	// timeout válido: cria e devolve o valor persistido
+	res, err = client.Post(ts.URL+"/api/cron", "application/json",
+		strings.NewReader(`{"name":"j","schedule":"@daily","command":"echo","enabled":true,"timeout_seconds":90}`))
+	if err != nil {
+		t.Fatalf("POST cron: %v", err)
+	}
+	var created jobResponse
+	_ = json.NewDecoder(res.Body).Decode(&created)
+	res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("esperava 201, obteve %d", res.StatusCode)
+	}
+	if created.TimeoutSeconds != 90 {
+		t.Fatalf("timeout deveria ser 90, obteve %d", created.TimeoutSeconds)
+	}
+
+	// atualizar para outro timeout
+	req, _ := http.NewRequest("PUT", ts.URL+"/api/cron/"+created.ID, strings.NewReader(
+		`{"name":"j","schedule":"@daily","command":"echo","enabled":true,"timeout_seconds":120}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("PUT cron: %v", err)
+	}
+	var updated jobResponse
+	_ = json.NewDecoder(res.Body).Decode(&updated)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || updated.TimeoutSeconds != 120 {
+		t.Fatalf("atualização incorreta: %d %+v", res.StatusCode, updated)
+	}
 }

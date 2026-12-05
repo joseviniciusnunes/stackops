@@ -44,13 +44,15 @@ type User struct {
 
 // Job representa uma tarefa agendada (cron) com um comando de terminal.
 type Job struct {
-	ID        string    `yaml:"id"`
-	Name      string    `yaml:"name"`
-	Schedule  string    `yaml:"schedule"`
-	Command   string    `yaml:"command"`
-	Enabled   bool      `yaml:"enabled"`
-	CreatedAt time.Time `yaml:"created_at"`
-	UpdatedAt time.Time `yaml:"updated_at"`
+	ID       string `yaml:"id"`
+	Name     string `yaml:"name"`
+	Schedule string `yaml:"schedule"`
+	Command  string `yaml:"command"`
+	Enabled  bool   `yaml:"enabled"`
+	// TimeoutSeconds limita a duração da execução. Obrigatório e maior que zero.
+	TimeoutSeconds int       `yaml:"timeout_seconds"`
+	CreatedAt      time.Time `yaml:"created_at"`
+	UpdatedAt      time.Time `yaml:"updated_at"`
 }
 
 // DB é a estrutura raiz persistida em disco.
@@ -292,6 +294,7 @@ func (s *Store) UpsertJob(j Job) (Job, error) {
 			s.db.Jobs[i].Schedule = j.Schedule
 			s.db.Jobs[i].Command = j.Command
 			s.db.Jobs[i].Enabled = j.Enabled
+			s.db.Jobs[i].TimeoutSeconds = j.TimeoutSeconds
 			s.db.Jobs[i].UpdatedAt = now
 			out := s.db.Jobs[i]
 			return out, s.saveLocked()

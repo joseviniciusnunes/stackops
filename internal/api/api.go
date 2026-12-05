@@ -636,32 +636,35 @@ func (s *Server) restartContainer(w http.ResponseWriter, r *http.Request) {
 // --- cron ---
 
 type jobRequest struct {
-	Name     string `json:"name"`
-	Schedule string `json:"schedule"`
-	Command  string `json:"command"`
-	Enabled  bool   `json:"enabled"`
+	Name           string `json:"name"`
+	Schedule       string `json:"schedule"`
+	Command        string `json:"command"`
+	Enabled        bool   `json:"enabled"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
 }
 
 type jobResponse struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Schedule  string `json:"schedule"`
-	Command   string `json:"command"`
-	Enabled   bool   `json:"enabled"`
-	NextRun   string `json:"next_run,omitempty"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Schedule       string `json:"schedule"`
+	Command        string `json:"command"`
+	Enabled        bool   `json:"enabled"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	NextRun        string `json:"next_run,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 }
 
 func (s *Server) toJobResponse(j store.Job) jobResponse {
 	resp := jobResponse{
-		ID:        j.ID,
-		Name:      j.Name,
-		Schedule:  j.Schedule,
-		Command:   j.Command,
-		Enabled:   j.Enabled,
-		CreatedAt: j.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt: j.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		ID:             j.ID,
+		Name:           j.Name,
+		Schedule:       j.Schedule,
+		Command:        j.Command,
+		Enabled:        j.Enabled,
+		TimeoutSeconds: j.TimeoutSeconds,
+		CreatedAt:      j.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt:      j.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
 	if next, ok := s.Scheduler.NextRun(j.ID); ok {
 		resp.NextRun = next.Format("2006-01-02T15:04:05Z07:00")
@@ -694,7 +697,8 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, err := s.Store.UpsertJob(store.Job{
-		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command, Enabled: req.Enabled,
+		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command,
+		Enabled: req.Enabled, TimeoutSeconds: req.TimeoutSeconds,
 	})
 	if err != nil {
 		storeErr(w, err)
@@ -723,7 +727,8 @@ func (s *Server) updateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, err := s.Store.UpsertJob(store.Job{
-		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command, Enabled: req.Enabled,
+		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command,
+		Enabled: req.Enabled, TimeoutSeconds: req.TimeoutSeconds,
 	})
 	if err != nil {
 		storeErr(w, err)
@@ -773,6 +778,9 @@ func validateJob(req jobRequest) error {
 	}
 	if strings.TrimSpace(req.Command) == "" {
 		return errors.New("comando é obrigatório")
+	}
+	if err := cron.ValidateTimeout(req.TimeoutSeconds); err != nil {
+		return err
 	}
 	return cron.Validate(req.Schedule)
 }

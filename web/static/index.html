@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,6 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/yaml/yaml.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/properties/properties.min.js"></script>
 </head>
+
 <body>
   <!-- Tela de login -->
   <div id="view-login" class="login-screen hidden">
@@ -39,7 +41,7 @@
       <nav class="menu">
         <a href="#/" class="menu-item" data-route="stacks">📦 Stacks</a>
         <a href="#/containers" class="menu-item" data-route="containers">🐳 Containers</a>
-        <a href="#/cron" class="menu-item" data-route="cron">⏱ Agendamentos</a>
+        <a href="#/cron" class="menu-item" data-route="cron">⏱ Cron</a>
         <a href="#/tokens" class="menu-item" data-route="tokens">🔑 Tokens</a>
         <a href="#/settings" class="menu-item" data-route="settings">⚙ Configurações</a>
       </nav>
@@ -66,7 +68,8 @@
           <button class="btn btn-ghost" id="btn-back">← Voltar</button>
           <h1 id="editor-title">Nova Stack</h1>
           <div class="actions">
-            <div class="status-toggle hidden" id="status-toggle" title="Stack inativa: deploys atualizam a imagem mas não sobem containers">
+            <div class="status-toggle hidden" id="status-toggle"
+              title="Stack inativa: deploys atualizam a imagem mas não sobem containers">
               <span class="toggle-label" id="status-label">Ativa</span>
               <label class="switch">
                 <input type="checkbox" id="status-checkbox" checked />
@@ -74,7 +77,8 @@
               </label>
             </div>
             <button class="btn hidden" id="btn-rename">✎ Renomear</button>
-            <button class="btn hidden" id="btn-recreate" title="Força a recriação dos containers (down + up --force-recreate)">⟳ Recriar</button>
+            <button class="btn hidden" id="btn-recreate"
+              title="Força a recriação dos containers (down + up --force-recreate)">⟳ Recriar</button>
             <button class="btn btn-danger hidden" id="btn-down">■ Down</button>
             <button class="btn btn-primary" id="btn-apply">✔ Apply</button>
           </div>
@@ -121,7 +125,13 @@
           <button class="btn btn-ghost" id="btn-copy-token">Copiar</button>
         </div>
         <table class="table" id="tokens-table">
-          <thead><tr><th>Stack</th><th>Criado em</th><th></th></tr></thead>
+          <thead>
+            <tr>
+              <th>Stack</th>
+              <th>Criado em</th>
+              <th></th>
+            </tr>
+          </thead>
           <tbody id="tokens-body"></tbody>
         </table>
         <p id="tokens-empty" class="empty hidden">Nenhum token gerado.</p>
@@ -158,10 +168,10 @@
         <p id="containers-empty" class="empty hidden">Nenhum container encontrado.</p>
       </section>
 
-      <!-- Agendamentos (cron) -->
+      <!-- Cron (cron) -->
       <section id="view-cron" class="view hidden">
         <header class="view-header">
-          <h1>Agendamentos</h1>
+          <h1>Cron</h1>
           <button class="btn btn-primary" id="btn-new-job">+ Novo agendamento</button>
         </header>
         <p class="hint">
@@ -174,6 +184,7 @@
             <tr>
               <th>Nome</th>
               <th>Agendamento</th>
+              <th>Timeout</th>
               <th>Próxima execução</th>
               <th>Status</th>
               <th></th>
@@ -253,6 +264,10 @@
           <textarea id="job-command" class="command-input" placeholder="docker system prune -f" required></textarea>
         </div>
         <div class="field">
+          <label for="job-timeout">Timeout (segundos)</label>
+          <input type="number" id="job-timeout" min="1" step="1" value="60" required />
+        </div>
+        <div class="field">
           <label class="checkbox-label">
             <input type="checkbox" id="job-enabled" checked /> Ativo
           </label>
@@ -279,4 +294,5 @@
   <div id="toast" class="toast hidden"></div>
   <script src="/js/app.js"></script>
 </body>
+
 </html>

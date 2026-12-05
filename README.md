@@ -7,6 +7,7 @@ Gerenciador de stacks Docker Compose com deploy em produção via Traefik. Aplic
 - 📦 **Stacks**: crie e edite stacks Docker Compose em um editor YAML estilo VS Code (CodeMirror), com botão **Apply** que grava, valida (`docker compose config`) e sobe a stack (`docker compose up -d`), exibindo o terminal com os logs do comando em tempo real.
 - 🔑 **Tokens sem expiração**: gere tokens por stack para deploy remoto (pull + up) via header `x-api-key`. A rota `/api/deploy` é pública e protegida **exclusivamente** pelo token, que já identifica a stack — ideal para CI/CD.
 - 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly, senhas com bcrypt. Usuário padrão na primeira execução: `admin` / `admin` (troque em **Configurações**). O segredo é configurado via variável `JWT_SECRET`.
+- ⏱ **Cron**: comandos de terminal agendados por expressão cron de 5 campos, com **timeout obrigatório por job** (em segundos, padrão `60`). Ao estourar o timeout, o comando e seus processos filhos são encerrados. O histórico das **30 últimas execuções** de cada job é persistido em disco (`data/runs/<job-id>/`), sobrevivendo a reinícios do container.
 - 🌐 **TLS automático**: domínio com certificado Let's Encrypt via Traefik.
 - 📋 **Logs limitados**: `json-file` com `max-size: 10m` / `max-file: 3` em todos os serviços para não encher o disco.
 - 🗂 **Menu lateral** preparado para novas features.
@@ -31,26 +32,36 @@ A versão e o commit são injetados no binário (visíveis em `GET /api/version`
 ## Subindo em produção
 
 ```bash
-cp .env.example .env   # configure DOMAIN, ACME_EMAIL, JWT_SECRET, DOCKER_GID e PUID/PGID
+cp .env.example .env   # configure DOMAIN, ACME_EMAIL e JWT_SECRET
 docker network create traefik-proxy 2>/dev/null || true
 docker compose up -d
 ```
 
 Acesse `https://$DOMAIN` e entre com `admin` / `admin` (troque a senha em **Configurações**).
 
-### Permissões das pastas `./data` e do socket Docker
+### Permissões de `./data` e do socket Docker
 
-O container roda com o UID/GID definidos em `PUID`/`PGID` (padrão `1000:1000`) e
-precisa de dois acessos no host:
+Não é preciso configurar UID/GID na mão. O container inicia como root apenas
+para **detectar em tempo de execução** o dono de `/data` e o grupo do
+`/var/run/docker.sock`, ajusta o usuário da aplicação e então **descarta os
+privilégios** antes de subir o servidor (ver `internal/entrypoint`).
 
-- **`./data`** — o dono da pasta deve ser `PUID:PGID`. Descubra com
-  `stat -c '%u:%g' ./data` e ajuste no `.env`. Se a pasta não existir, crie antes
-  de subir (`mkdir -p data`) para não ser criada como `root`.
-- **`/var/run/docker.sock`** — o `DOCKER_GID` deve bater com o grupo do socket
-  (`stat -c '%g' /var/run/docker.sock`).
+Isso resolve o caso mais comum de `permission denied` no socket: o GID do grupo
+`docker` varia por distribuição (Amazon Linux 2023 usa `995`, Debian/Ubuntu usam
+`998`/`999`), então fixá-lo no `.env` quebra em hosts diferentes.
 
-Se o app não conseguir gravar em `./data`, ele encerra no boot com uma mensagem
-indicando o ajuste de `PUID`/`PGID`.
+- **`./data`** — se a pasta pertencer ao root (criada automaticamente ou volume
+  anônimo), a posse é transferida para o usuário da aplicação. Se pertencer a
+  outro UID/GID, o usuário do container assume esses valores.
+- **`/var/run/docker.sock`** — o usuário da aplicação é adicionado ao grupo dono
+  do socket, criando o grupo no container quando necessário.
+
+Para conferir o resultado:
+
+```bash
+docker compose exec stackops id
+docker compose exec stackops docker ps
+```
 
 ## Atualização remota de uma stack (CI/CD)
 
@@ -94,6 +105,26 @@ go build -o stackops ./cmd/server
 JWT_SECRET=segredo-local-de-teste-com-32-chars DATA_DIR=./data ./stackops   # http://localhost:8080
 ```
 
+Ou use o script, que carrega o `.env` e sobe com `go run`:
+
+```bash
+./run.sh          # http://localhost:8080
+./run.sh 8090     # em outra porta
+```
+
+O script exige `JWT_SECRET` (mín. 32 caracteres) no `.env` ou no ambiente.
+Variáveis passadas na linha de comando têm precedência sobre o `.env`.
+
+> **Acesso ao socket do Docker (rodando direto no host):** o app usa o `docker`
+> CLI, então o seu usuário precisa estar no grupo `docker`:
+>
+> ```bash
+> sudo usermod -aG docker "$USER"   # depois faça logout/login (ou `newgrp docker`)
+> ```
+>
+> Sem isso, a aba **Containers** mostra
+> `permission denied while trying to connect to the Docker daemon socket`.
+
 ### Opção 2 — Docker, modo local (sem Traefik/TLS/basic auth)
 
 No `.env`, ative a variável:
@@ -125,6 +156,9 @@ internal/
   stack/           ciclo de vida das stacks (compose, up/down/pull, streaming de logs)
   api/             API REST
   web/             handler da interface web
+  entrypoint/      ajuste de UID/GID e descarte de privilégios no boot
+  cron/            agendamento e execução de comandos
+  runlog/          histórico de execuções em disco (um diretório por job)
 web/static/        SPA embutida (editor YAML, terminal, tokens)
 docker-compose.yml Traefik v3 + aplicação (ghcr.io/joseviniciusnunes/stackops:latest)
 .github/workflows/ pipeline de testes e publicação da imagem no GHCR
