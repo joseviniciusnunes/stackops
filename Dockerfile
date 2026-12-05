@@ -39,6 +39,7 @@ ENV ADDR=:8080 \
     STACKS_DIR=/data/stacks \
     DB_FILE=/data/db.yaml \
     RUNS_DIR=/data/runs \
+    DOCKER_CONFIG=/data/docker-config \
     TRAEFIK_NETWORK=traefik-proxy \
     TRAEFIK_CERT_RESOLVER=letsencrypt
 

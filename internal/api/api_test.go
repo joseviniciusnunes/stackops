@@ -179,6 +179,59 @@ func TestVersaoRequerSessao(t *testing.T) {
 	}
 }
 
+func TestIPRulesCRUDOrdenadoEValidado(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "senha-forte")
+
+	res, err := client.Get(ts.URL + "/api/ip-rules")
+	if err != nil {
+		t.Fatalf("GET regras: %v", err)
+	}
+	var initial []map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&initial); err != nil {
+		t.Fatalf("decode regras vazias: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || len(initial) != 0 {
+		t.Fatalf("lista inicial incorreta: status=%d regras=%+v", res.StatusCode, initial)
+	}
+
+	body := `[
+		{"path":"/api/deploy","cidr":"203.0.113.8/32","action":"allow"},
+		{"path":"/api/deploy","cidr":"0.0.0.0/0","action":"deny"}
+	]`
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/ip-rules", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("PUT regras: %v", err)
+	}
+	var saved []map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&saved); err != nil {
+		t.Fatalf("decode regras salvas: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || len(saved) != 2 || saved[0]["action"] != "allow" || saved[1]["action"] != "deny" {
+		t.Fatalf("ordem salva incorreta: status=%d regras=%+v", res.StatusCode, saved)
+	}
+
+	req, _ = http.NewRequest(http.MethodPut, ts.URL+"/api/ip-rules",
+		strings.NewReader(`[{"path":"/api/deploy","cidr":"invalido","action":"allow"}]`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("PUT regra inválida: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("regra inválida deveria retornar 400, obteve %d", res.StatusCode)
+	}
+	if got := srv.Store.ListIPRules(); len(got) != 2 || got[0].Action != "allow" {
+		t.Fatalf("regra inválida não deve alterar configuração: %+v", got)
+	}
+}
+
 func TestLoginInvalido(t *testing.T) {
 	srv, ts := newTestServer(t)
 	defer ts.Close()
@@ -665,5 +718,97 @@ func TestCronJobTimeoutObrigatorio(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK || updated.TimeoutSeconds != 120 {
 		t.Fatalf("atualização incorreta: %d %+v", res.StatusCode, updated)
+	}
+}
+
+func TestRegistriesCRUDComDockerFalso(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	// docker falso: registra os argumentos do login sem acessar a rede
+	bin := t.TempDir()
+	script := bin + "/docker"
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" >> \"$DOCKER_CALLS\"\necho \"$DOCKER_CONFIG\" >> \"$DOCKER_CONFIGS\"\n"), 0o755); err != nil {
+		t.Fatalf("criar docker falso: %v", err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	calls := t.TempDir() + "/calls"
+	configs := t.TempDir() + "/configs"
+	t.Setenv("DOCKER_CALLS", calls)
+	t.Setenv("DOCKER_CONFIGS", configs)
+	srv.DockerConfigDir = t.TempDir() + "/docker-config"
+
+	body := `{"host":"ghcr.io","username":"user","password":"segredo"}`
+	res, err := client.Post(ts.URL+"/api/registries", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST registry: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("cadastro deveria retornar 200, obteve %d", res.StatusCode)
+	}
+
+	res, err = client.Get(ts.URL + "/api/registries")
+	if err != nil {
+		t.Fatalf("GET registries: %v", err)
+	}
+	var list []registryResponse
+	_ = json.NewDecoder(res.Body).Decode(&list)
+	res.Body.Close()
+	if len(list) != 1 || list[0].Host != "ghcr.io" || list[0].Username != "user" {
+		t.Fatalf("registry não listado: %+v", list)
+	}
+
+	data, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatalf("ler chamadas do docker: %v", err)
+	}
+	if !strings.Contains(string(data), "login ghcr.io") {
+		t.Fatalf("login não foi executado: %q", data)
+	}
+	if strings.Contains(string(data), "segredo") {
+		t.Fatalf("a senha não deve aparecer na linha de comando: %q", data)
+	}
+
+	req, _ := http.NewRequest("DELETE", ts.URL+"/api/registries/ghcr.io", nil)
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE registry: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("remoção deveria retornar 204, obteve %d", res.StatusCode)
+	}
+	if got := srv.Store.ListRegistries(); len(got) != 0 {
+		t.Fatalf("registry deveria ter sido removido: %+v", got)
+	}
+}
+
+func TestRegistryRejeitaCredenciaisInvalidas(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	casos := []struct {
+		nome string
+		body string
+	}{
+		{"host com esquema", `{"host":"https://ghcr.io","username":"u","password":"p"}`},
+		{"sem usuário", `{"host":"ghcr.io","username":" ","password":"p"}`},
+		{"sem senha", `{"host":"ghcr.io","username":"u","password":""}`},
+	}
+	for _, c := range casos {
+		res, err := client.Post(ts.URL+"/api/registries", "application/json", strings.NewReader(c.body))
+		if err != nil {
+			t.Fatalf("%s: %v", c.nome, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: esperava 400, obteve %d", c.nome, res.StatusCode)
+		}
+	}
+	if got := srv.Store.ListRegistries(); len(got) != 0 {
+		t.Fatalf("nada deveria ser persistido: %+v", got)
 	}
 }

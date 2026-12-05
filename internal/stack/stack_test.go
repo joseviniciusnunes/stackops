@@ -150,3 +150,19 @@ func TestComposeArgs(t *testing.T) {
 		t.Fatalf("up do recreate deve conter --force-recreate: %v", recreate[1])
 	}
 }
+
+func TestDockerEnvUsaConfigDaAplicacao(t *testing.T) {
+	m := &Manager{stacksDir: t.TempDir(), dockerConfigDir: "/data/docker-config"}
+	t.Setenv("DOCKER_CONFIG", "/root/.docker")
+
+	env := m.dockerEnv()
+	var got []string
+	for _, v := range env {
+		if strings.HasPrefix(v, "DOCKER_CONFIG=") {
+			got = append(got, v)
+		}
+	}
+	if len(got) != 1 || got[0] != "DOCKER_CONFIG=/data/docker-config" {
+		t.Fatalf("DOCKER_CONFIG = %v, esperado uma ocorrência com o config da aplicação", got)
+	}
+}

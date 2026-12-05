@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,6 +62,9 @@ type DB struct {
 	Tokens []Token `yaml:"tokens"`
 	Users  []User  `yaml:"users"`
 	Jobs   []Job   `yaml:"jobs,omitempty"`
+	// IPRules são regras ordenadas de acesso por path e IP/CIDR.
+	IPRules    []ipfilter.Rule `yaml:"ip_rules,omitempty"`
+	Registries []Registry      `yaml:"registries,omitempty"`
 }
 
 // Store gerencia a leitura e escrita do banco YAML com segurança de concorrência.
@@ -381,6 +385,98 @@ func (s *Store) UpdateUserPassword(username, passwordHash string) error {
 	for i := range s.db.Users {
 		if s.db.Users[i].Username == username {
 			s.db.Users[i].PasswordHash = passwordHash
+			return s.saveLocked()
+		}
+	}
+	return ErrNotFound
+}
+
+// --- regras de IP ---
+
+// ReplaceIPRules substitui todas as regras de acesso por path/IP.
+func (s *Store) ReplaceIPRules(rules []ipfilter.Rule) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	previous := s.db.IPRules
+	out := make([]ipfilter.Rule, len(rules))
+	copy(out, rules)
+	s.db.IPRules = out
+	if err := s.saveLocked(); err != nil {
+		s.db.IPRules = previous
+		return err
+	}
+	return nil
+}
+
+// ListIPRules devolve uma cópia das regras de acesso na ordem configurada.
+func (s *Store) ListIPRules() []ipfilter.Rule {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]ipfilter.Rule, len(s.db.IPRules))
+	copy(out, s.db.IPRules)
+	return out
+}
+
+// --- registries ---
+
+// Registry representa um registry de imagens autenticado pela aplicação.
+// A senha/token fica apenas no config do Docker CLI (DOCKER_CONFIG, no volume
+// /data com permissão restrita); aqui guardamos só host e usuário.
+type Registry struct {
+	Host      string    `yaml:"host"`
+	Username  string    `yaml:"username"`
+	CreatedAt time.Time `yaml:"created_at"`
+	UpdatedAt time.Time `yaml:"updated_at"`
+}
+
+// UpsertRegistry cria ou atualiza o registro de um registry autenticado.
+func (s *Store) UpsertRegistry(r Registry) (Registry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	for i := range s.db.Registries {
+		if s.db.Registries[i].Host == r.Host {
+			s.db.Registries[i].Username = r.Username
+			s.db.Registries[i].UpdatedAt = now
+			out := s.db.Registries[i]
+			return out, s.saveLocked()
+		}
+	}
+	r.CreatedAt = now
+	r.UpdatedAt = now
+	s.db.Registries = append(s.db.Registries, r)
+	return r, s.saveLocked()
+}
+
+// GetRegistry retorna o registro de um registry pelo host.
+func (s *Store) GetRegistry(host string) (Registry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.db.Registries {
+		if r.Host == host {
+			return r, nil
+		}
+	}
+	return Registry{}, ErrNotFound
+}
+
+// ListRegistries retorna os registries cadastrados ordenados por host.
+func (s *Store) ListRegistries() []Registry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Registry, len(s.db.Registries))
+	copy(out, s.db.Registries)
+	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
+	return out
+}
+
+// DeleteRegistry remove o registro de um registry pelo host.
+func (s *Store) DeleteRegistry(host string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, r := range s.db.Registries {
+		if r.Host == host {
+			s.db.Registries = append(s.db.Registries[:i], s.db.Registries[i+1:]...)
 			return s.saveLocked()
 		}
 	}

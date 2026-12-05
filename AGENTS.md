@@ -25,6 +25,7 @@ sem acoplamento desnecessário. A estrutura atual é:
 | `internal/auth` | Autenticação: senhas (bcrypt), JWT e tokens de API |
 | `internal/stack` | Ciclo de vida das stacks (compose, up/down/pull, logs) |
 | `internal/docker` | Consulta ao daemon Docker (containers, stats, logs) |
+| `internal/registry` | Login/logout em registries privados via `DOCKER_CONFIG` no volume `/data` |
 | `internal/api` | Handlers HTTP da API REST |
 | `internal/web` | Servidor da interface web embutida |
 | `internal/version` | Versão/commit injetados em tempo de build |
@@ -80,3 +81,5 @@ go build ./...           # compilação
 
 O CI (`.github/workflows/deploy.yml`) roda `go vet` e `go test` em todo push e
 pull request, e publica a imagem no GHCR em pushes e tags de versão.
+
+## Não apague dados de teste de ./data

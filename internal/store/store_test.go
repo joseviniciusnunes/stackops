@@ -3,6 +3,8 @@ package store
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 )
 
 func openTemp(t *testing.T) *Store {
@@ -171,5 +173,76 @@ func TestTokenDuplicado(t *testing.T) {
 	_ = s.AddToken(Token{ID: "t1", Stack: "app", TokenHash: "h"})
 	if err := s.AddToken(Token{ID: "t1", Stack: "app", TokenHash: "h2"}); err != ErrConflict {
 		t.Fatalf("esperava ErrConflict, obteve %v", err)
+	}
+}
+
+func TestIPRulesPersistemNaOrdem(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "db.yaml")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	rules := []ipfilter.Rule{
+		{Path: "/api/deploy", CIDR: "203.0.113.1", Action: "allow"},
+		{Path: "/api/deploy", CIDR: "0.0.0.0/0", Action: "deny"},
+	}
+	if err := first.ReplaceIPRules(rules); err != nil {
+		t.Fatalf("ReplaceIPRules: %v", err)
+	}
+
+	got := first.ListIPRules()
+	got[0].Action = "deny"
+	if first.ListIPRules()[0].Action != "allow" {
+		t.Fatal("ListIPRules deve retornar uma cópia")
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reabrir banco: %v", err)
+	}
+	got = reopened.ListIPRules()
+	if len(got) != 2 || got[0] != rules[0] || got[1] != rules[1] {
+		t.Fatalf("regras ou ordem não persistiram: %+v", got)
+	}
+}
+
+func TestRegistryPersisteESobreviveAReabertura(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "db.yaml")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	reg, err := s.UpsertRegistry(Registry{Host: "ghcr.io", Username: "user"})
+	if err != nil {
+		t.Fatalf("UpsertRegistry: %v", err)
+	}
+	if reg.CreatedAt.IsZero() {
+		t.Fatal("CreatedAt deve ser preenchido")
+	}
+	// atualizar o usuário preserva o registro e não duplica
+	if _, err := s.UpsertRegistry(Registry{Host: "ghcr.io", Username: "novo"}); err != nil {
+		t.Fatalf("UpsertRegistry update: %v", err)
+	}
+	if got := s.ListRegistries(); len(got) != 1 || got[0].Username != "novo" {
+		t.Fatalf("registries inesperados: %+v", got)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reabrir: %v", err)
+	}
+	if got, err := reopened.GetRegistry("ghcr.io"); err != nil || got.Username != "novo" {
+		t.Fatalf("registry deveria persistir: %+v, %v", got, err)
+	}
+	if err := reopened.DeleteRegistry("ghcr.io"); err != nil {
+		t.Fatalf("DeleteRegistry: %v", err)
+	}
+	if err := reopened.DeleteRegistry("ghcr.io"); err != ErrNotFound {
+		t.Fatalf("esperava ErrNotFound, obteve %v", err)
+	}
+	if open, _ := Open(path); len(open.ListRegistries()) != 0 {
+		t.Fatal("remoção deveria persistir")
 	}
 }

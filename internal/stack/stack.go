@@ -32,7 +32,8 @@ func ValidateName(name string) error {
 
 // Manager executa operações de stack em um diretório de trabalho.
 type Manager struct {
-	stacksDir string
+	stacksDir       string
+	dockerConfigDir string
 }
 
 // NewManager cria o gerenciador garantindo que o diretório de stacks exista.
@@ -41,6 +42,12 @@ func NewManager(stacksDir string) (*Manager, error) {
 		return nil, fmt.Errorf("criar diretório de stacks: %w", err)
 	}
 	return &Manager{stacksDir: stacksDir}, nil
+}
+
+// SetDockerConfig define o diretório de config do Docker CLI (DOCKER_CONFIG)
+// usado nos comandos, para que o login em registries persista entre execuções.
+func (m *Manager) SetDockerConfig(dir string) {
+	m.dockerConfigDir = dir
 }
 
 // ComposePath retorna o caminho do arquivo compose de uma stack.
@@ -322,6 +329,24 @@ func (m *Manager) composeArgs(name string, op Operation) [][]string {
 	}
 }
 
+// dockerEnv devolve o ambiente dos comandos com DOCKER_CONFIG apontando para o
+// config persistido, para que o login feito aqui valha para os pull seguintes
+// e sobreviva a reinícios do container.
+func (m *Manager) dockerEnv() []string {
+	env := os.Environ()
+	if m.dockerConfigDir == "" {
+		return env
+	}
+	cfg := "DOCKER_CONFIG=" + m.dockerConfigDir
+	for i, v := range env {
+		if strings.HasPrefix(v, "DOCKER_CONFIG=") {
+			env[i] = cfg
+			return env
+		}
+	}
+	return append(env, cfg)
+}
+
 func (m *Manager) execute(name string, op Operation, run *Run) {
 	run.append("system", fmt.Sprintf("$ stackops %s %s", op, name))
 	for _, args := range m.composeArgs(name, op) {
@@ -345,6 +370,7 @@ func (m *Manager) runCommand(run *Run, args []string) (int, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = m.stacksDir
+	cmd.Env = m.dockerEnv()
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

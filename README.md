@@ -6,10 +6,12 @@ Gerenciador de stacks Docker Compose com deploy em produção via Traefik. Aplic
 
 - 📦 **Stacks**: crie e edite stacks Docker Compose em um editor YAML estilo VS Code (CodeMirror), com botão **Apply** que grava, valida (`docker compose config`) e sobe a stack (`docker compose up -d`), exibindo o terminal com os logs do comando em tempo real.
 - 🔑 **Tokens sem expiração**: gere tokens por stack para deploy remoto (pull + up) via header `x-api-key`. A rota `/api/deploy` é pública e protegida **exclusivamente** pelo token, que já identifica a stack — ideal para CI/CD.
+- 🛡️ **Allow list de IPs por path**: configure regras `allow`/`deny` ordenadas em **Configurações**. A primeira regra que corresponder ao IP e path vence; paths com regras negam IPs não listados e paths sem regras continuam liberados. Use `*` no final do path para aplicar por prefixo (ex.: `/api/deploy*`); sem `*`, a correspondência é exata. Suporta IPs e CIDRs IPv4/IPv6.
 - 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly, senhas com bcrypt. Usuário padrão na primeira execução: `admin` / `admin` (troque em **Configurações**). O segredo é configurado via variável `JWT_SECRET`.
 - ⏱ **Cron**: comandos de terminal agendados por expressão cron de 5 campos, com **timeout obrigatório por job** (em segundos, padrão `60`). Ao estourar o timeout, o comando e seus processos filhos são encerrados. O histórico das **30 últimas execuções** de cada job é persistido em disco (`data/runs/<job-id>/`), sobrevivendo a reinícios do container.
 - 🌐 **TLS automático**: domínio com certificado Let's Encrypt via Traefik.
 - 📋 **Logs limitados**: `json-file` com `max-size: 10m` / `max-file: 3` em todos os serviços para não encher o disco.
+- 🗄 **Registries privados**: cadastre host, usuário e token (ex.: GHCR) na tela **Registries**. O StackOps executa o `docker login` com o `DOCKER_CONFIG` no volume `/data`, então o pull das stacks usa essas credenciais mesmo que o `docker login` do host não esteja acessível dentro do container.
 - 🗂 **Menu lateral** preparado para novas features.
 
 ## Build e publicação da imagem (GitHub Actions)
@@ -39,6 +41,12 @@ docker compose up -d
 
 Acesse `https://$DOMAIN` e entre com `admin` / `admin` (troque a senha em **Configurações**).
 
+Para filtrar o IP de origem quando o StackOps está atrás do Traefik, configure
+`TRUSTED_PROXIES` com o CIDR da rede Docker usada pelo proxy (ou IPs/CIDRs
+separados por vírgula). O cabeçalho `X-Forwarded-For` só é considerado quando a
+conexão chega de um proxy confiável; sem essa configuração, é usado o endereço
+direto da conexão.
+
 ### Permissões de `./data` e do socket Docker
 
 Não é preciso configurar UID/GID na mão. O container inicia como root apenas
@@ -62,6 +70,26 @@ Para conferir o resultado:
 docker compose exec stackops id
 docker compose exec stackops docker ps
 ```
+
+## Registries privados
+
+O StackOps roda o `docker compose` **dentro do próprio container**, com o socket
+do Docker do host. Credenciais de `docker login` feitas no host ficam em
+`~/.docker/config.json` e **não** chegam ao container — por isso um `pull` que
+funciona na EC2 pode falhar com `unauthorized` quando disparado pelo StackOps.
+
+Cadastre o registry em **Registries** na interface:
+
+1. Informe o host (`ghcr.io`, `registry.gitlab.com`, `registry.local:5000`), o
+   usuário e o token com permissão de leitura de pacotes (`read:packages` no GHCR).
+2. O StackOps executa `docker login` e só persiste o registro se o login tiver sucesso.
+3. A senha/token é enviada por stdin e fica apenas em
+   `/data/docker-config/config.json` (volume persistido, permissão restrita);
+   o banco YAML guarda somente host e usuário.
+4. Nos próximos `pull`/`up`/deploy a credencial é usada automaticamente.
+
+Para trocar o token, basta cadastrar o mesmo host novamente. Remover o registry
+no painel também faz `docker logout`, desautenticando os pulls.
 
 ## Atualização remota de uma stack (CI/CD)
 
@@ -151,7 +179,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
 cmd/server/        ponto de entrada
 internal/
   config/          configuração via variáveis de ambiente
-  store/           banco de dados YAML (stacks + tokens)
+  store/           banco de dados YAML (stacks, tokens, users, jobs, registries)
   auth/            geração/validação de tokens (SHA-256, comparação em tempo constante)
   stack/           ciclo de vida das stacks (compose, up/down/pull, streaming de logs)
   api/             API REST

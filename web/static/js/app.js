@@ -43,6 +43,7 @@
   let pollTimer = null;
   let logOffset = 0;
   let preserveTerminalOnNextRoute = false;
+  let ipRules = [];
 
   // ---------- autenticação ----------
   let loggedIn = false;
@@ -118,6 +119,7 @@
     if (hash.startsWith("#/containers")) current = "containers";
     else if (hash.startsWith("#/cron")) current = "cron";
     else if (hash.startsWith("#/tokens")) current = "tokens";
+    else if (hash.startsWith("#/registries")) current = "registries";
     else if (hash.startsWith("#/settings")) current = "settings";
     $$(".menu-item").forEach((a) => a.classList.toggle("active", a.getAttribute("data-route") === current));
     stopPolling();
@@ -134,12 +136,16 @@
       startContainersPolling();
     } else if (hash.startsWith("#/cron")) {
       loadJobs();
+    } else if (hash.startsWith("#/registries")) {
+      showView("registries");
+      loadRegistriesView();
     } else if (hash.startsWith("#/tokens")) {
       showView("tokens");
       loadTokensView();
     } else if (hash.startsWith("#/settings")) {
       showView("settings");
       loadVersion();
+      loadIPRules();
     } else {
       showView("stacks");
       loadStacks();
@@ -171,6 +177,72 @@
     $$("#view-settings .tab-panel").forEach((p) =>
       p.classList.toggle("hidden", p.getAttribute("data-panel") !== name)
     );
+  }
+
+  async function loadIPRules() {
+    try {
+      ipRules = await api("GET", "/api/ip-rules");
+      renderIPRules();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  function renderIPRules() {
+    const body = $("#ip-rules-body");
+    body.innerHTML = ipRules.map((rule, index) =>
+      '<tr><td>' + (index + 1) + '</td><td><code>' + esc(rule.path) + '</code></td>' +
+      '<td><code>' + esc(rule.cidr) + '</code></td><td>' +
+      (rule.action === "allow" ? "Permitir" : "Negar") + '</td><td><div class="row">' +
+      '<button type="button" class="btn btn-sm" data-ip-rule-up="' + index + '"' +
+      (index === 0 ? " disabled" : "") + ' aria-label="Mover regra para cima">↑</button>' +
+      '<button type="button" class="btn btn-sm" data-ip-rule-down="' + index + '"' +
+      (index === ipRules.length - 1 ? " disabled" : "") + ' aria-label="Mover regra para baixo">↓</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-ip-rule-delete="' + index + '">Excluir</button>' +
+      '</div></td></tr>'
+    ).join("");
+    $("#ip-rules-empty").classList.toggle("hidden", ipRules.length > 0);
+    $("#ip-rules-table").classList.toggle("hidden", ipRules.length === 0);
+  }
+
+  function addIPRule(ev) {
+    ev.preventDefault();
+    ipRules.push({
+      path: $("#ip-rule-path").value.trim(),
+      cidr: $("#ip-rule-cidr").value.trim(),
+      action: $("#ip-rule-action").value,
+    });
+    $("#ip-rule-path").value = "";
+    $("#ip-rule-cidr").value = "";
+    renderIPRules();
+  }
+
+  async function saveIPRules() {
+    try {
+      ipRules = await api("PUT", "/api/ip-rules", ipRules);
+      renderIPRules();
+      toast("Regras salvas");
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  function handleIPRuleAction(ev) {
+    const button = ev.target.closest("button");
+    if (!button) return;
+    const moveUp = button.getAttribute("data-ip-rule-up");
+    const moveDown = button.getAttribute("data-ip-rule-down");
+    const remove = button.getAttribute("data-ip-rule-delete");
+    const index = Number(moveUp ?? moveDown ?? remove);
+    if (!Number.isInteger(index)) return;
+    if (moveUp !== null && index > 0) {
+      [ipRules[index - 1], ipRules[index]] = [ipRules[index], ipRules[index - 1]];
+    } else if (moveDown !== null && index < ipRules.length - 1) {
+      [ipRules[index], ipRules[index + 1]] = [ipRules[index + 1], ipRules[index]];
+    } else if (remove !== null) {
+      ipRules.splice(index, 1);
+    }
+    renderIPRules();
   }
 
   // ---------- stacks ----------
@@ -450,6 +522,63 @@ networks:
       }
     } catch (e) {
       stopPolling();
+    }
+  }
+
+  // ---------- registries ----------
+  async function loadRegistriesView() {
+    showView("registries");
+    try {
+      const regs = await api("GET", "/api/registries");
+      renderRegistries(regs);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  function renderRegistries(regs) {
+    const body = $("#registries-body");
+    body.innerHTML = regs
+      .map(
+        (r) =>
+          '<tr><td>' + esc(r.host) + "</td><td>" + esc(r.username) +
+          "</td><td>" + esc(new Date(r.updated_at).toLocaleString("pt-BR")) +
+          '</td><td><button class="btn btn-sm btn-danger" data-host="' + esc(r.host) + '">Remover</button></td></tr>'
+      )
+      .join("");
+    $("#registries-empty").classList.toggle("hidden", regs.length > 0);
+    body.querySelectorAll("button[data-host]").forEach((b) =>
+      b.addEventListener("click", () => deleteRegistry(b.getAttribute("data-host")))
+    );
+  }
+
+  async function saveRegistry(ev) {
+    ev.preventDefault();
+    const host = $("#registry-host").value.trim();
+    const username = $("#registry-username").value.trim();
+    const password = $("#registry-password").value;
+    const btn = $("#registry-form button[type=submit]");
+    btn.disabled = true;
+    try {
+      await api("POST", "/api/registries", { host, username, password });
+      $("#registry-password").value = "";
+      toast("Registry autenticado");
+      renderRegistries(await api("GET", "/api/registries"));
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function deleteRegistry(host) {
+    if (!confirm('Remover as credenciais de "' + host + '"?')) return;
+    try {
+      await api("DELETE", "/api/registries/" + encodeURIComponent(host));
+      toast("Registry removido");
+      renderRegistries(await api("GET", "/api/registries"));
+    } catch (e) {
+      toast(e.message, "error");
     }
   }
 
@@ -843,6 +972,9 @@ networks:
   $("#login-form").addEventListener("submit", doLogin);
   $("#btn-logout").addEventListener("click", (ev) => { ev.preventDefault(); doLogout(); });
   $("#password-form").addEventListener("submit", changePassword);
+  $("#ip-rule-form").addEventListener("submit", addIPRule);
+  $("#ip-rules-body").addEventListener("click", handleIPRuleAction);
+  $("#btn-save-ip-rules").addEventListener("click", saveIPRules);
   $$("#view-settings .tab").forEach((t) =>
     t.addEventListener("click", () => selectSettingsTab(t.getAttribute("data-tab")))
   );
@@ -861,6 +993,7 @@ networks:
   $("#terminal-modal").addEventListener("click", (ev) => {
     if (ev.target.id === "terminal-modal") closeTerminalModal();
   });
+  $("#registry-form").addEventListener("submit", saveRegistry);
   $("#btn-new-job").addEventListener("click", () => openJobModal(null));
   $("#job-form").addEventListener("submit", saveJob);
   $("#btn-cancel-job").addEventListener("click", closeJobModal);

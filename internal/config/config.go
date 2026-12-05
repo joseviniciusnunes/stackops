@@ -18,6 +18,9 @@ type Config struct {
 	DBFile string
 	// RunsDir é o diretório do histórico de execuções dos jobs de cron.
 	RunsDir string
+	// DockerConfigDir é o DOCKER_CONFIG usado pelas stacks. Fica no volume de
+	// dados para que o login em registries privados persista.
+	DockerConfigDir string
 	// Domain é o domínio público da aplicação (usado nas labels do Traefik).
 	Domain string
 	// TraefikNetwork é a rede docker compartilhada com o Traefik.
@@ -26,21 +29,25 @@ type Config struct {
 	CertResolver string
 	// JWTSecret é o segredo de assinatura dos tokens de sessão (obrigatório).
 	JWTSecret string
+	// TrustedProxies lista os IPs/CIDRs autorizados a informar X-Forwarded-For.
+	TrustedProxies string
 }
 
 // Load lê a configuração do ambiente aplicando valores padrão.
 func Load() Config {
 	dataDir := getEnv("DATA_DIR", "./data")
 	return Config{
-		Addr:           getEnv("ADDR", ":8080"),
-		DataDir:        dataDir,
-		StacksDir:      getEnv("STACKS_DIR", filepath.Join(dataDir, "stacks")),
-		DBFile:         getEnv("DB_FILE", filepath.Join(dataDir, "db.yaml")),
-		RunsDir:        getEnv("RUNS_DIR", filepath.Join(dataDir, "runs")),
-		Domain:         getEnv("DOMAIN", "localhost"),
-		TraefikNetwork: getEnv("TRAEFIK_NETWORK", "traefik-proxy"),
-		CertResolver:   getEnv("TRAEFIK_CERT_RESOLVER", "letsencrypt"),
-		JWTSecret:      os.Getenv("JWT_SECRET"),
+		Addr:            getEnv("ADDR", ":8080"),
+		DataDir:         dataDir,
+		StacksDir:       getEnv("STACKS_DIR", filepath.Join(dataDir, "stacks")),
+		DBFile:          getEnv("DB_FILE", filepath.Join(dataDir, "db.yaml")),
+		RunsDir:         getEnv("RUNS_DIR", filepath.Join(dataDir, "runs")),
+		DockerConfigDir: getEnv("DOCKER_CONFIG", filepath.Join(dataDir, "docker-config")),
+		Domain:          getEnv("DOMAIN", "localhost"),
+		TraefikNetwork:  getEnv("TRAEFIK_NETWORK", "traefik-proxy"),
+		CertResolver:    getEnv("TRAEFIK_CERT_RESOLVER", "letsencrypt"),
+		JWTSecret:       os.Getenv("JWT_SECRET"),
+		TrustedProxies:  os.Getenv("TRUSTED_PROXIES"),
 	}
 }
 

@@ -67,6 +67,12 @@
           </svg>
           <span>Tokens</span>
         </a>
+        <a href="#/registries" class="menu-item" data-route="registries">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
+          </svg>
+          <span>Registries</span>
+        </a>
         <a href="#/settings" class="menu-item" data-route="settings">
           <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -225,6 +231,46 @@
         <p id="jobs-empty" class="empty hidden">Nenhum agendamento criado.</p>
       </section>
 
+
+      <!-- Registries -->
+      <section id="view-registries" class="view hidden">
+        <header class="view-header">
+          <h1>Registries</h1>
+        </header>
+        <p class="hint">
+          Credenciais para imagens de registries privados (ex.: <code>ghcr.io</code>).
+          O login é feito pelo próprio StackOps, dentro do container — um
+          <code>docker login</code> executado no host não vale aqui.
+        </p>
+        <form id="registry-form" class="registry-form">
+          <div class="field">
+            <label for="registry-host">Registry</label>
+            <input id="registry-host" placeholder="ghcr.io" autocomplete="off" required />
+          </div>
+          <div class="field">
+            <label for="registry-username">Usuário</label>
+            <input id="registry-username" placeholder="seu-usuario" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="registry-password">Senha / token</label>
+            <input id="registry-password" type="password" placeholder="token com read:packages"
+              autocomplete="new-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </form>
+        <table class="table" id="registries-table">
+          <thead>
+            <tr>
+              <th>Registry</th>
+              <th>Usuário</th>
+              <th>Atualizado em</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="registries-body"></tbody>
+        </table>
+        <p id="registries-empty" class="empty hidden">Nenhum registry cadastrado.</p>
+      </section>
       <!-- Configurações -->
       <section id="view-settings" class="view hidden">
         <header class="view-header">
@@ -232,6 +278,7 @@
         </header>
         <div class="tabs" role="tablist">
           <button type="button" class="tab active" role="tab" data-tab="security" aria-selected="true">Senha</button>
+          <button type="button" class="tab" role="tab" data-tab="ip-rules" aria-selected="false">Allow list de IPs</button>
           <button type="button" class="tab" role="tab" data-tab="about" aria-selected="false">Sobre</button>
         </div>
         <div class="tab-panel" data-panel="security" role="tabpanel">
@@ -246,6 +293,40 @@
             </div>
             <button type="submit" class="btn btn-primary">Salvar</button>
           </form>
+        </div>
+        <div class="tab-panel hidden" data-panel="ip-rules" role="tabpanel">
+          <p class="hint">
+            Regras avaliadas de cima para baixo: a primeira regra que corresponder ao path e ao IP decide.
+            Paths sem regras ficam liberados; paths com regras negam IPs sem correspondência.
+            Use <code>*</code> no final para aplicar a um prefixo, por exemplo <code>/api/deploy*</code>;
+            sem <code>*</code>, o path é exato.
+          </p>
+          <form id="ip-rule-form" class="ip-rule-form">
+            <div class="field">
+              <label for="ip-rule-path">Path</label>
+              <input type="text" id="ip-rule-path" placeholder="/api/deploy" required />
+            </div>
+            <div class="field">
+              <label for="ip-rule-cidr">IP ou CIDR</label>
+              <input type="text" id="ip-rule-cidr" placeholder="203.0.113.10/32" required />
+            </div>
+            <div class="field">
+              <label for="ip-rule-action">Ação</label>
+              <select id="ip-rule-action">
+                <option value="allow">Permitir</option>
+                <option value="deny">Negar</option>
+              </select>
+            </div>
+            <button type="submit" class="btn">+ Adicionar regra</button>
+          </form>
+          <table class="table" id="ip-rules-table">
+            <thead>
+              <tr><th>Ordem</th><th>Path</th><th>IP/CIDR</th><th>Ação</th><th></th></tr>
+            </thead>
+            <tbody id="ip-rules-body"></tbody>
+          </table>
+          <p id="ip-rules-empty" class="empty hidden">Nenhuma regra configurada.</p>
+          <button type="button" class="btn btn-primary" id="btn-save-ip-rules">Salvar regras</button>
         </div>
         <div class="tab-panel hidden" data-panel="about" role="tabpanel">
           <p class="hint">Versão: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>

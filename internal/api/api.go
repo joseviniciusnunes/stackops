@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
 	"github.com/joseviniciusnunes/stackops/internal/cron"
 	"github.com/joseviniciusnunes/stackops/internal/docker"
+	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
+	"github.com/joseviniciusnunes/stackops/internal/registry"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/version"
@@ -23,6 +26,8 @@ type Server struct {
 	Runner    *stack.Runner
 	Scheduler *cron.Scheduler
 	JWTSecret []byte
+	// DockerConfigDir é o DOCKER_CONFIG usado no login dos registries.
+	DockerConfigDir string
 }
 
 // NewServer cria o servidor da API.
@@ -43,6 +48,11 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	// protegidas por sessão
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/version", s.version)
+	protected.HandleFunc("GET /api/registries", s.listRegistries)
+	protected.HandleFunc("POST /api/registries", s.createRegistry)
+	protected.HandleFunc("DELETE /api/registries/{host}", s.deleteRegistry)
+	protected.HandleFunc("GET /api/ip-rules", s.listIPRules)
+	protected.HandleFunc("PUT /api/ip-rules", s.replaceIPRules)
 	protected.HandleFunc("GET /api/stacks", s.listStacks)
 	protected.HandleFunc("POST /api/stacks", s.createStack)
 	protected.HandleFunc("GET /api/stacks/{name}", s.getStack)
@@ -209,6 +219,33 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) listIPRules(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Store.ListIPRules())
+}
+
+func (s *Server) replaceIPRules(w http.ResponseWriter, r *http.Request) {
+	var rules []ipfilter.Rule
+	if err := decodeJSON(r, &rules); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	if len(rules) > 500 {
+		writeError(w, http.StatusBadRequest, "o limite é de 500 regras")
+		return
+	}
+	for i, rule := range rules {
+		if err := ipfilter.Validate(rule); err != nil {
+			writeError(w, http.StatusBadRequest, "regra "+strconv.Itoa(i+1)+": "+err.Error())
+			return
+		}
+	}
+	if err := s.Store.ReplaceIPRules(rules); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.ListIPRules())
 }
 
 // --- stacks ---
@@ -889,4 +926,92 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+}
+
+// --- registries ---
+
+type registryRequest struct {
+	Host     string `json:"host"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type registryResponse struct {
+	Host      string `json:"host"`
+	Username  string `json:"username"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func toRegistryResponse(r store.Registry) registryResponse {
+	return registryResponse{
+		Host:      r.Host,
+		Username:  r.Username,
+		CreatedAt: r.CreatedAt.Format(time.RFC3339),
+		UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
+	}
+}
+
+func (s *Server) listRegistries(w http.ResponseWriter, r *http.Request) {
+	regs := s.Store.ListRegistries()
+	out := make([]registryResponse, 0, len(regs))
+	for _, reg := range regs {
+		out = append(out, toRegistryResponse(reg))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// createRegistry valida as credenciais fazendo o login no docker e só então
+// persiste o registro. O segredo fica no config do Docker (DOCKER_CONFIG),
+// nunca no banco YAML.
+func (s *Server) createRegistry(w http.ResponseWriter, r *http.Request) {
+	var req registryRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	host := strings.TrimSpace(req.Host)
+	if err := registry.ValidateHost(host); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(req.Username) == "" {
+		writeError(w, http.StatusBadRequest, "informe o usuário do registry")
+		return
+	}
+	if req.Password == "" {
+		writeError(w, http.StatusBadRequest, "informe a senha ou token do registry")
+		return
+	}
+	if s.DockerConfigDir == "" {
+		writeError(w, http.StatusInternalServerError, "config do docker não configurado")
+		return
+	}
+	if err := registry.Login(s.DockerConfigDir, host, req.Username, req.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reg, err := s.Store.UpsertRegistry(store.Registry{Host: host, Username: strings.TrimSpace(req.Username)})
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRegistryResponse(reg))
+}
+
+func (s *Server) deleteRegistry(w http.ResponseWriter, r *http.Request) {
+	host := r.PathValue("host")
+	if err := s.Store.DeleteRegistry(host); err != nil {
+		storeErr(w, err)
+		return
+	}
+	// remove a credencial do config do docker, para que o pull deixe de usar
+	// um login que não está mais cadastrado
+	if s.DockerConfigDir != "" {
+		if err := registry.Logout(s.DockerConfigDir, host); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

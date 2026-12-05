@@ -18,6 +18,7 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/cron"
 	"github.com/joseviniciusnunes/stackops/internal/docker"
 	"github.com/joseviniciusnunes/stackops/internal/entrypoint"
+	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/web"
@@ -51,6 +52,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("erro ao inicializar gerenciador de stacks: %v", err)
 	}
+	// login em registries privados é gravado no volume de dados, para
+	// sobreviver a reinícios do container
+	manager.SetDockerConfig(cfg.DockerConfigDir)
 
 	if err := auth.EnsureDefaultUser(st); err != nil {
 		log.Fatalf("erro ao criar usuário padrão: %v", err)
@@ -80,15 +84,21 @@ func main() {
 	defer scheduler.Stop()
 
 	apiServer := api.NewServer(st, manager, runner, scheduler, jwtSecret)
+	apiServer.DockerConfigDir = cfg.DockerConfigDir
 
 	mux := http.NewServeMux()
 	apiServer.Routes(mux)
 	// sem restrição de método para não conflitar com o padrão "/api/" do mux
 	mux.Handle("/", web.Handler())
 
+	ipFilter, err := ipfilter.New(st.ListIPRules, cfg.TrustedProxies)
+	if err != nil {
+		log.Fatalf("configuração de proxies confiáveis inválida: %v", err)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           mux,
+		Handler:           ipFilter(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
