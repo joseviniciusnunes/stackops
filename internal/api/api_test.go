@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/cron"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 )
@@ -27,7 +28,7 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 	if err != nil {
 		t.Fatalf("stack.NewManager: %v", err)
 	}
-	srv := NewServer(st, m, stack.NewRunner(), []byte("segredo-de-teste-com-32-caracteres!"))
+	srv := NewServer(st, m, stack.NewRunner(), cron.New(), []byte("segredo-de-teste-com-32-caracteres!"))
 	mux := http.NewServeMux()
 	srv.Routes(mux)
 	return srv, httptest.NewServer(mux)
