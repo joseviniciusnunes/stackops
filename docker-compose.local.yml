@@ -1,0 +1,18 @@
+# Modo local: roda a aplicação sem Traefik, sem TLS e sem basic auth.
+# Acesse em http://localhost:8080
+#
+# Ative com a variável COMPOSE_FILE no .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml
+# ou passe os arquivos explicitamente:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+services:
+  # Traefik não sobe no modo local (fica em um profile inativo)
+  traefik:
+    profiles: ["off"]
+
+  stackops:
+    # desliga todas as labels do Traefik e publica a porta diretamente
+    labels:
+      - "traefik.enable=false"
+    ports:
+      - "8080:8080"

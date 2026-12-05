@@ -1,0 +1,676 @@
+/* StackOps - SPA leve: gerenciamento de stacks docker compose via Traefik. */
+(function () {
+  "use strict";
+
+  // ---------- utilitários ----------
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => document.querySelectorAll(sel);
+
+  function toast(msg, type) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.className = "toast " + (type || "success");
+    setTimeout(() => el.classList.add("hidden"), 4000);
+  }
+
+  async function api(method, url, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    if (res.status === 401 && !url.startsWith("/api/auth/")) {
+      showLogin();
+      throw new Error("sessão expirada");
+    }
+    if (res.status === 204) return null;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "erro " + res.status);
+    return data;
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  // ---------- estado ----------
+  let editor = null;
+  let envEditor = null;
+  let currentStack = null; // nome da stack em edição (null = nova)
+  let pollTimer = null;
+  let logOffset = 0;
+
+  // ---------- autenticação ----------
+  let loggedIn = false;
+
+  function showLogin() {
+    loggedIn = false;
+    stopPolling();
+    stopContainersPolling();
+    $("#app-layout").classList.add("hidden");
+    $("#view-login").classList.remove("hidden");
+  }
+
+  function showApp(username) {
+    loggedIn = true;
+    $("#view-login").classList.add("hidden");
+    $("#app-layout").classList.remove("hidden");
+    $("#current-user").textContent = "👤 " + username;
+    route();
+  }
+
+  async function doLogin(ev) {
+    ev.preventDefault();
+    const errEl = $("#login-error");
+    errEl.classList.add("hidden");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("#login-username").value.trim(),
+          password: $("#login-password").value,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || "falha no login";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      $("#login-password").value = "";
+      showApp(data.username);
+    } catch (e) {
+      errEl.textContent = "erro de conexão";
+      errEl.classList.remove("hidden");
+    }
+  }
+
+  async function doLogout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    showLogin();
+  }
+
+  async function changePassword(ev) {
+    ev.preventDefault();
+    try {
+      await api("POST", "/api/auth/password", {
+        current_password: $("#pw-current").value,
+        new_password: $("#pw-new").value,
+      });
+      $("#pw-current").value = "";
+      $("#pw-new").value = "";
+      toast("Senha alterada");
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  // ---------- roteamento ----------
+  function route() {
+    if (!loggedIn) return;
+    const hash = location.hash || "#/";
+    let current = "stacks";
+    if (hash.startsWith("#/containers")) current = "containers";
+    else if (hash.startsWith("#/tokens")) current = "tokens";
+    else if (hash.startsWith("#/settings")) current = "settings";
+    $$(".menu-item").forEach((a) => a.classList.toggle("active", a.getAttribute("data-route") === current));
+    stopPolling();
+    stopContainersPolling();
+    closeLogsModal();
+    if (hash.startsWith("#/edit/")) {
+      showEditor(decodeURIComponent(hash.slice(7)));
+    } else if (hash === "#/new") {
+      showEditor(null);
+    } else if (hash.startsWith("#/containers")) {
+      showView("containers");
+      startContainersPolling();
+    } else if (hash.startsWith("#/tokens")) {
+      showView("tokens");
+      loadTokensView();
+    } else if (hash.startsWith("#/settings")) {
+      showView("settings");
+    } else {
+      showView("stacks");
+      loadStacks();
+    }
+  }
+
+  function showView(name) {
+    $$(".view").forEach((v) => v.classList.add("hidden"));
+    $("#view-" + name).classList.remove("hidden");
+  }
+
+  // ---------- stacks ----------
+  async function loadStacks() {
+    showView("stacks");
+    const list = $("#stacks-list");
+    try {
+      const stacks = await api("GET", "/api/stacks");
+      $("#stacks-empty").classList.toggle("hidden", stacks.length > 0);
+      list.innerHTML = stacks
+        .map(
+          (s) => `
+        <div class="card" data-name="${esc(s.name)}">
+          <h3>📦 ${esc(s.name)}<span class="stack-status-badge ${s.active ? "active" : "inactive"}">${s.active ? "ativa" : "inativa"}</span></h3>
+          <p>atualizada em ${esc(new Date(s.updated_at).toLocaleString("pt-BR"))}</p>
+          <div class="card-actions">
+            <button class="btn btn-sm" data-action="edit">Editar</button>
+            <button class="btn btn-sm btn-danger" data-action="delete">Excluir</button>
+          </div>
+        </div>`
+        )
+        .join("");
+      list.querySelectorAll(".card").forEach((card) => {
+        const name = card.getAttribute("data-name");
+        card.addEventListener("click", (ev) => {
+          const action = ev.target.getAttribute("data-action");
+          if (action === "delete") {
+            ev.stopPropagation();
+            deleteStack(name);
+          } else {
+            location.hash = "#/edit/" + encodeURIComponent(name);
+          }
+        });
+      });
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function deleteStack(name) {
+    if (!confirm('Excluir a stack "' + name + '"?\n\nSe ela estiver em execução, os containers serão parados antes da exclusão.')) return;
+    try {
+      await api("DELETE", "/api/stacks/" + encodeURIComponent(name));
+      toast("Stack excluída");
+      loadStacks();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  // ---------- editor ----------
+  const TEMPLATE = `services:
+  app:
+    image: nginx:alpine
+    restart: unless-stopped
+    env_file:
+      - stack.env
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.minha-app.rule=Host(\`minha-app.exemplo.com.br\`)
+      - traefik.http.routers.minha-app.entrypoints=websecure
+      - traefik.http.routers.minha-app.tls=true
+      - traefik.http.routers.minha-app.tls.certresolver=letsencrypt
+      - traefik.http.services.minha-app.loadbalancer.server.port=80
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+    name: traefik-proxy
+`;
+
+  function ensureEditor() {
+    if (editor) return;
+    editor = CodeMirror.fromTextArea($("#editor"), {
+      mode: "yaml",
+      theme: "material-darker",
+      lineNumbers: true,
+      indentUnit: 2,
+      tabSize: 2,
+      lineWrapping: false,
+      styleActiveLine: true,
+      matchBrackets: true,
+    });
+    envEditor = CodeMirror.fromTextArea($("#env-editor"), {
+      mode: "properties",
+      theme: "material-darker",
+      lineNumbers: true,
+      indentUnit: 2,
+      tabSize: 2,
+      lineWrapping: false,
+      styleActiveLine: true,
+      placeholder: "MINHA_VAR=valor\nOUTRA_VAR=outro-valor",
+    });
+  }
+
+  async function showEditor(name) {
+    showView("editor");
+    ensureEditor();
+    currentStack = name;
+    closeTerminalModal();
+    $("#editor-title").textContent = name ? "Stack: " + name : "Nova Stack";
+    $("#field-name").classList.toggle("hidden", !!name);
+    $("#btn-down").classList.toggle("hidden", !name);
+    $("#btn-rename").classList.toggle("hidden", !name);
+    $("#btn-recreate").classList.toggle("hidden", !name);
+    $("#status-toggle").classList.toggle("hidden", !name);
+    if (name) {
+      try {
+        const s = await api("GET", "/api/stacks/" + encodeURIComponent(name));
+        editor.setValue(s.content);
+        envEditor.setValue(s.env_content || "");
+        setStatusToggle(s.active);
+      } catch (e) {
+        toast(e.message, "error");
+        location.hash = "#/";
+      }
+    } else {
+      $("#stack-name").value = "";
+      editor.setValue(TEMPLATE);
+      envEditor.setValue("");
+    }
+    setTimeout(() => { editor.refresh(); envEditor.refresh(); }, 0);
+  }
+
+  async function applyStack() {
+    const name = currentStack || $("#stack-name").value.trim();
+    if (!name) {
+      toast("Informe o nome da stack", "error");
+      return;
+    }
+    const content = editor.getValue();
+    const envContent = envEditor.getValue();
+    const btn = $("#btn-apply");
+    btn.disabled = true;
+    openTerminalModal("Terminal — apply " + name);
+    termLine("system", "$ apply " + name);
+    try {
+      if (currentStack) {
+        await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent });
+      } else {
+        await api("POST", "/api/stacks", { name, content, env_content: envContent });
+      }
+      currentStack = name;
+      location.hash = "#/edit/" + encodeURIComponent(name);
+      termLine("system", "compose gravado e validado. subindo stack...");
+      await api("POST", "/api/stacks/" + encodeURIComponent(name) + "/up");
+      startPolling(name);
+    } catch (e) {
+      termLine("stderr", "erro: " + e.message);
+      toast(e.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function setStatusToggle(active) {
+    $("#status-checkbox").checked = active;
+    const label = $("#status-label");
+    label.textContent = active ? "Ativa" : "Inativa";
+    label.className = "toggle-label " + (active ? "active" : "inactive");
+  }
+
+  async function toggleStatus() {
+    if (!currentStack) return;
+    const active = $("#status-checkbox").checked;
+    try {
+      await api("PUT", "/api/stacks/" + encodeURIComponent(currentStack) + "/status", { active });
+      setStatusToggle(active);
+      toast(active ? "Stack ativada" : "Stack desativada: deploys só atualizarão a imagem");
+    } catch (e) {
+      $("#status-checkbox").checked = !active; // reverte em caso de erro
+      toast(e.message, "error");
+    }
+  }
+
+  async function renameStack() {
+    if (!currentStack) return;
+    const newName = prompt(
+      "Novo nome para a stack:\n\n(a stack deve estar parada — use Down antes, se estiver em execução)",
+      currentStack
+    );
+    if (!newName || newName.trim() === "" || newName.trim() === currentStack) return;
+    try {
+      await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/rename", {
+        new_name: newName.trim(),
+      });
+      toast("Stack renomeada para " + newName.trim());
+      currentStack = newName.trim();
+      location.hash = "#/edit/" + encodeURIComponent(currentStack);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function downStack() {
+    if (!currentStack) return;
+    if (!confirm('Derrubar a stack "' + currentStack + '"? (docker compose down)')) return;
+    openTerminalModal("Terminal — down " + currentStack);
+    try {
+      await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/down");
+      startPolling(currentStack);
+    } catch (e) {
+      termLine("stderr", "erro: " + e.message);
+      toast(e.message, "error");
+    }
+  }
+
+  async function recreateStack() {
+    if (!currentStack) return;
+    if (!confirm('Forçar a recriação da stack "' + currentStack + '"?\n\nOs containers serão derrubados e recriados do zero.')) return;
+    openTerminalModal("Terminal — recriar " + currentStack);
+    try {
+      await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/recreate");
+      startPolling(currentStack);
+    } catch (e) {
+      termLine("stderr", "erro: " + e.message);
+      toast(e.message, "error");
+    }
+  }
+
+  // ---------- terminal ----------
+  function openTerminalModal(title) {
+    logOffset = 0;
+    $("#terminal").innerHTML = "";
+    $("#terminal-modal-title").textContent = title;
+    $("#terminal-modal").classList.remove("hidden");
+  }
+
+  function closeTerminalModal() {
+    stopPolling();
+    $("#terminal-modal").classList.add("hidden");
+  }
+
+  function termLine(stream, line, time) {
+    const term = $("#terminal");
+    const div = document.createElement("div");
+    div.className = "t-" + stream;
+    const ts = time ? new Date(time).toLocaleTimeString("pt-BR") : new Date().toLocaleTimeString("pt-BR");
+    div.innerHTML = '<span class="t-time">' + ts + "</span>" + esc(line);
+    term.appendChild(div);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  function startPolling(name) {
+    stopPolling();
+    pollTimer = setInterval(() => pollLogs(name), 1000);
+    pollLogs(name);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  async function pollLogs(name) {
+    try {
+      const data = await api("GET", "/api/stacks/" + encodeURIComponent(name) + "/logs?offset=" + logOffset);
+      data.logs.forEach((l) => termLine(l.stream, l.line, l.time));
+      logOffset = data.next;
+      if (!data.status.running && data.logs.length === 0 && data.status.exit_code === -1) {
+        stopPolling();
+      } else if (!data.status.running) {
+        stopPolling();
+      }
+    } catch (e) {
+      stopPolling();
+    }
+  }
+
+  // ---------- containers ----------
+  let containersTimer = null;
+  let containersFilter = "running"; // padrão: apenas em execução
+  let containersLoaded = false; // controla o loading da primeira carga
+
+  function startContainersPolling() {
+    stopContainersPolling();
+    containersLoaded = false;
+    $("#containers-loading").classList.remove("hidden");
+    $("#containers-table").classList.add("hidden");
+    $("#containers-empty").classList.add("hidden");
+    loadContainers();
+    containersTimer = setInterval(loadContainers, 2000);
+  }
+
+  function stopContainersPolling() {
+    if (containersTimer) {
+      clearInterval(containersTimer);
+      containersTimer = null;
+    }
+  }
+
+  function fmtBytes(b) {
+    if (!b) return "0 B";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let i = 0;
+    while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+    return b.toFixed(i === 0 ? 0 : 1) + " " + units[i];
+  }
+
+  function metricCell(perc, text) {
+    const cls = perc >= 90 ? "crit" : perc >= 70 ? "warn" : "";
+    return '<div class="metric">' + text +
+      '</div><div class="metric-bar ' + cls + '"><div style="width:' + Math.min(perc, 100).toFixed(1) + '%"></div></div>';
+  }
+
+  async function loadContainers() {
+    try {
+      const all = await api("GET", "/api/containers");
+      const containers = containersFilter === "running"
+        ? all.filter((c) => c.state === "running")
+        : all;
+      const body = $("#containers-body");
+      if (!containersLoaded) {
+        containersLoaded = true;
+        $("#containers-loading").classList.add("hidden");
+        $("#containers-table").classList.remove("hidden");
+      }
+      $("#containers-empty").textContent = containersFilter === "running"
+        ? "Nenhum container em execução."
+        : "Nenhum container encontrado.";
+      $("#containers-empty").classList.toggle("hidden", containers.length > 0);
+      body.innerHTML = containers.map((c) => {
+        const running = c.state === "running";
+        const stateCls = running ? "state-running" : c.state === "exited" ? "state-exited" : "state-other";
+        const cpu = running ? metricCell(c.cpu_perc, c.cpu_perc.toFixed(1) + "%") : '<span class="metric">—</span>';
+        const mem = running
+          ? metricCell(c.mem_perc, fmtBytes(c.mem_used) + " / " + fmtBytes(c.mem_limit))
+          : '<span class="metric">—</span>';
+        return "<tr>" +
+          "<td><strong>" + esc(c.name) + "</strong>" + (c.project ? '<br><span class="metric">' + esc(c.project) + "</span>" : "") + "</td>" +
+          '<td><span class="metric">' + esc(c.image) + "</span></td>" +
+          '<td><span class="state-badge ' + stateCls + '">' + esc(c.state) + "</span><br>" +
+          '<span class="metric">' + esc(c.status) + "</span></td>" +
+          "<td>" + cpu + "</td>" +
+          "<td>" + mem + "</td>" +
+          '<td class="row-actions">' +
+          '<button class="btn btn-sm" data-action="logs" data-id="' + esc(c.id) + '" data-name="' + esc(c.name) + '">Logs</button> ' +
+          '<button class="btn btn-sm" data-action="restart" data-id="' + esc(c.id) + '"' + (running ? "" : " disabled") + ">↻ Reiniciar</button>" +
+          "</td></tr>";
+      }).join("");
+      body.querySelectorAll("button[data-action]").forEach((b) =>
+        b.addEventListener("click", () => {
+          if (b.getAttribute("data-action") === "logs") {
+            openLogsModal(b.getAttribute("data-id"), b.getAttribute("data-name"));
+          } else {
+            restartContainer(b.getAttribute("data-id"), b);
+          }
+        })
+      );
+    } catch (e) {
+      // mantém a tabela anterior em falhas transitórias de polling
+    }
+  }
+
+  async function restartContainer(id, btn) {
+    btn.disabled = true;
+    try {
+      await api("POST", "/api/containers/" + encodeURIComponent(id) + "/restart");
+      toast("Container reiniciado");
+      setTimeout(loadContainers, 1500);
+    } catch (e) {
+      toast(e.message, "error");
+      btn.disabled = false;
+    }
+  }
+
+  let logsSource = null;
+
+  function closeLogsModal() {
+    if (logsSource) {
+      logsSource.close();
+      logsSource = null;
+    }
+    $("#logs-modal").classList.add("hidden");
+  }
+
+  function openLogsModal(id, name) {
+    closeLogsModal();
+    $("#logs-modal-title").textContent = "Logs — " + name;
+    const term = $("#container-logs");
+    term.innerHTML = '<div class="terminal-empty">conectando...</div>';
+    $("#logs-modal").classList.remove("hidden");
+
+    // streaming em tempo real via SSE (docker logs -f)
+    const url = "/api/containers/" + encodeURIComponent(id) + "/logs?follow=1&tail=300";
+    logsSource = new EventSource(url);
+    let first = true;
+
+    logsSource.onmessage = (ev) => {
+      if (first) {
+        term.innerHTML = "";
+        first = false;
+      }
+      let line = ev.data;
+      try {
+        line = JSON.parse(ev.data).line;
+      } catch (e) { /* usa o texto cru */ }
+      const div = document.createElement("div");
+      div.className = "t-stdout";
+      div.textContent = line;
+      term.appendChild(div);
+      if ($("#logs-autoscroll").checked) {
+        term.scrollTop = term.scrollHeight;
+      }
+    };
+
+    logsSource.onerror = () => {
+      // EventSource reconecta sozinho; se o container parou, encerra
+      if (logsSource && logsSource.readyState === EventSource.CLOSED) {
+        if (first) {
+          term.innerHTML = '<div class="terminal-empty">sem logs</div>';
+        }
+        logsSource = null;
+      }
+    };
+  }
+
+  // ---------- tokens ----------
+  async function loadTokensView() {
+    showView("tokens");
+    try {
+      const stacks = await api("GET", "/api/stacks");
+      const sel = $("#token-stack");
+      sel.innerHTML = stacks.map((s) => '<option value="' + esc(s.name) + '">' + esc(s.name) + "</option>").join("");
+      await refreshTokensTable(stacks);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function refreshTokensTable(stacks) {
+    const body = $("#tokens-body");
+    const rows = [];
+    for (const s of stacks) {
+      const tokens = await api("GET", "/api/stacks/" + encodeURIComponent(s.name) + "/tokens");
+      tokens.forEach((t) =>
+        rows.push(
+          '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("pt-BR")) +
+          '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revogar</button></td></tr>'
+        )
+      );
+    }
+    body.innerHTML = rows.join("");
+    $("#tokens-empty").classList.toggle("hidden", rows.length > 0);
+    body.querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => revokeToken(b.getAttribute("data-stack"), b.getAttribute("data-id")))
+    );
+  }
+
+  async function createToken() {
+    const name = $("#token-stack").value;
+    if (!name) {
+      toast("Crie uma stack primeiro", "error");
+      return;
+    }
+    try {
+      const t = await api("POST", "/api/stacks/" + encodeURIComponent(name) + "/tokens");
+      $("#new-token-box").classList.remove("hidden");
+      $("#new-token-value").textContent = t.token;
+      const stacks = await api("GET", "/api/stacks");
+      await refreshTokensTable(stacks);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function revokeToken(stackName, id) {
+    if (!confirm("Revogar este token?")) return;
+    try {
+      await api("DELETE", "/api/stacks/" + encodeURIComponent(stackName) + "/tokens/" + encodeURIComponent(id));
+      toast("Token revogado");
+      const stacks = await api("GET", "/api/stacks");
+      await refreshTokensTable(stacks);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  // ---------- eventos ----------
+  $("#btn-new-stack").addEventListener("click", () => (location.hash = "#/new"));
+  $("#btn-back").addEventListener("click", () => (location.hash = "#/"));
+  $("#btn-apply").addEventListener("click", applyStack);
+  $("#btn-down").addEventListener("click", downStack);
+  $("#btn-recreate").addEventListener("click", recreateStack);
+  $("#btn-rename").addEventListener("click", renameStack);
+  $("#status-checkbox").addEventListener("change", toggleStatus);
+  $("#btn-new-token").addEventListener("click", createToken);
+  $("#btn-copy-token").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#new-token-value").textContent).then(() => toast("Token copiado"));
+  });
+  $("#login-form").addEventListener("submit", doLogin);
+  $("#btn-logout").addEventListener("click", (ev) => { ev.preventDefault(); doLogout(); });
+  $("#password-form").addEventListener("submit", changePassword);
+  $("#containers-filter").querySelectorAll(".filter-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      containersFilter = b.getAttribute("data-filter");
+      $$("#containers-filter .filter-btn").forEach((x) => x.classList.toggle("active", x === b));
+      loadContainers();
+    })
+  );
+  $("#btn-close-logs").addEventListener("click", closeLogsModal);
+  $("#logs-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "logs-modal") closeLogsModal();
+  });
+  $("#btn-close-terminal").addEventListener("click", closeTerminalModal);
+  $("#terminal-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "terminal-modal") closeTerminalModal();
+  });
+  window.addEventListener("hashchange", route);
+
+  // verifica sessão existente ao carregar
+  (async () => {
+    try {
+      const res = await fetch("/api/auth/me");
+      if (res.ok) {
+        const data = await res.json();
+        showApp(data.username);
+        return;
+      }
+    } catch (e) { /* sem conexão */ }
+    showLogin();
+  })();
+})();

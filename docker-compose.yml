@@ -1,0 +1,70 @@
+services:
+  traefik:
+    image: traefik:v3.8.0
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-admin@exemplo.com.br}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./letsencrypt:/letsencrypt
+    networks:
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  stackops:
+    image: ghcr.io/joseviniciusnunes/stackops:latest
+    build: .
+    container_name: stackops
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      TRAEFIK_NETWORK: traefik-proxy
+      TRAEFIK_CERT_RESOLVER: letsencrypt
+      # segredo de assinatura dos tokens de sessão JWT (obrigatório, mín. 32 caracteres)
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
+    # acesso ao socket do docker: o GID deve bater com o grupo docker do host
+    # (descubra com: stat -c '%g' /var/run/docker.sock)
+    group_add:
+      - "${DOCKER_GID:-999}"
+    volumes:
+      # socket do docker para criar/gerenciar as stacks
+      - /var/run/docker.sock:/var/run/docker.sock
+      # banco yaml + arquivos compose das stacks
+      - ./data:/data
+    expose:
+      - "8080"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.stackops.rule=Host(`${DOMAIN:-localhost}`)"
+      - "traefik.http.routers.stackops.entrypoints=websecure"
+      - "traefik.http.routers.stackops.tls=true"
+      - "traefik.http.routers.stackops.tls.certresolver=letsencrypt"
+      - "traefik.http.services.stackops.loadbalancer.server.port=8080"
+    networks:
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+    name: traefik-proxy

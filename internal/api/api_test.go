@@ -1,0 +1,534 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/stack"
+	"github.com/joseviniciusnunes/stackops/internal/store"
+)
+
+func newTestServer(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "db.yaml"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	m, err := stack.NewManager(filepath.Join(dir, "stacks"))
+	if err != nil {
+		t.Fatalf("stack.NewManager: %v", err)
+	}
+	srv := NewServer(st, m, stack.NewRunner(), []byte("segredo-de-teste-com-32-caracteres!"))
+	mux := http.NewServeMux()
+	srv.Routes(mux)
+	return srv, httptest.NewServer(mux)
+}
+
+// loginAs cria um usuário e retorna um client autenticado com o cookie de sessão.
+func loginAs(t *testing.T, srv *Server, ts *httptest.Server, username, password string) *http.Client {
+	t.Helper()
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	if err := srv.Store.AddUser(store.User{Username: username, PasswordHash: hash}); err != nil {
+		t.Fatalf("AddUser: %v", err)
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar: %v", err)
+	}
+	client := &http.Client{Jar: jar}
+
+	body := `{"username":` + jsonString(username) + `,"password":` + jsonString(password) + `}`
+	res, err := client.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login falhou: %d", res.StatusCode)
+	}
+	return client
+}
+
+// composeValido é um compose mínimo que não requer imagens externas para validar.
+const composeValido = "services:\n  app:\n    image: nginx:alpine\n"
+
+func TestCreateAndGetStack(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	body := `{"name":"app","content":` + jsonString(composeValido) + `}`
+	res, err := client.Post(ts.URL+"/api/stacks", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status inesperado: %d", res.StatusCode)
+	}
+
+	res2, err := client.Get(ts.URL + "/api/stacks/app")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer res2.Body.Close()
+	var got stackResponse
+	_ = json.NewDecoder(res2.Body).Decode(&got)
+	if got.Name != "app" || got.Content != composeValido {
+		t.Fatalf("stack retornada incorreta: %+v", got)
+	}
+}
+
+func TestRotasProtegidasExigemSessao(t *testing.T) {
+	_, ts := newTestServer(t)
+	defer ts.Close()
+
+	// sem login, rotas de stacks devem retornar 401
+	res, err := http.Get(ts.URL + "/api/stacks")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperava 401 sem sessão, obteve %d", res.StatusCode)
+	}
+}
+
+func TestLoginInvalido(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	hash, _ := auth.HashPassword("correta")
+	_ = srv.Store.AddUser(store.User{Username: "admin", PasswordHash: hash})
+
+	body := `{"username":"admin","password":"errada"}`
+	res, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperava 401, obteve %d", res.StatusCode)
+	}
+}
+
+func TestCreateStackNomeInvalido(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	body := `{"name":"Nome Invalido!","content":"services: {}"}`
+	res, err := client.Post(ts.URL+"/api/stacks", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("esperava 400, obteve %d", res.StatusCode)
+	}
+}
+
+func TestUpdateRequerTokenValido(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	// cria a stack diretamente no store para não depender do docker
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+
+	// sem token -> 401
+	req, _ := http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST sem token: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperava 401 sem token, obteve %d", res.StatusCode)
+	}
+
+	// token inválido -> 401
+	req, _ = http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	req.Header.Set("x-api-key", "errado")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST token inválido: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperava 401 com token inválido, obteve %d", res.StatusCode)
+	}
+
+	// token válido de uma stack que não existe mais -> 404
+	raw, _, err := auth.CreateToken(srv.Store, "outra")
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+	req, _ = http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	req.Header.Set("x-api-key", raw)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST token de stack inexistente: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("esperava 404 para stack inexistente, obteve %d", res.StatusCode)
+	}
+}
+
+// TestDeployIdentificaStackPeloToken garante que o token determina a stack,
+// sem precisar do nome na URL.
+func TestDeployIdentificaStackPeloToken(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+	raw, _, err := auth.CreateToken(srv.Store, "app")
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	req.Header.Set("x-api-key", raw)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST deploy: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
+	}
+
+	// a última linha do stream identifica a stack correta
+	var last deployLine
+	dec := json.NewDecoder(res.Body)
+	for dec.More() {
+		var l deployLine
+		if err := dec.Decode(&l); err != nil {
+			t.Fatalf("decodificar stream: %v", err)
+		}
+		last = l
+	}
+	if !last.Done || !last.Success {
+		t.Fatalf("deploy deveria concluir com sucesso: %+v", last)
+	}
+
+	// limpeza: derruba os containers criados pelo deploy real
+	if err := srv.Manager.DownSync("app"); err != nil {
+		t.Fatalf("limpeza (down): %v", err)
+	}
+}
+
+func TestTokensCRUD(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+
+	// criar token
+	res, err := client.Post(ts.URL+"/api/stacks/app/tokens", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST token: %v", err)
+	}
+	var created createTokenResponse
+	_ = json.NewDecoder(res.Body).Decode(&created)
+	res.Body.Close()
+	if res.StatusCode != http.StatusCreated || created.Token == "" || created.ID == "" {
+		t.Fatalf("resposta de criação inválida: %d %+v", res.StatusCode, created)
+	}
+
+	// listar tokens (não deve expor o valor em texto claro)
+	res, err = client.Get(ts.URL + "/api/stacks/app/tokens")
+	if err != nil {
+		t.Fatalf("GET tokens: %v", err)
+	}
+	var tokens []tokenResponse
+	_ = json.NewDecoder(res.Body).Decode(&tokens)
+	res.Body.Close()
+	if len(tokens) != 1 || tokens[0].ID != created.ID {
+		t.Fatalf("listagem incorreta: %+v", tokens)
+	}
+
+	// revogar
+	req, _ := http.NewRequest("DELETE", ts.URL+"/api/stacks/app/tokens/"+created.ID, nil)
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE token: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("esperava 204, obteve %d", res.StatusCode)
+	}
+}
+
+func TestRenameStack(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+	if _, _, err := auth.CreateToken(srv.Store, "app"); err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+
+	body := `{"new_name":"app-renomeada"}`
+	req, _ := http.NewRequest("POST", ts.URL+"/api/stacks/app/rename", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST rename: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
+	}
+
+	// nome antigo não existe mais
+	res, _ = client.Get(ts.URL + "/api/stacks/app")
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("nome antigo deveria retornar 404, obteve %d", res.StatusCode)
+	}
+
+	// novo nome existe e o compose foi movido em disco
+	res, _ = client.Get(ts.URL + "/api/stacks/app-renomeada")
+	var got stackResponse
+	_ = json.NewDecoder(res.Body).Decode(&got)
+	res.Body.Close()
+	if got.Name != "app-renomeada" || got.Content != composeValido {
+		t.Fatalf("stack renomeada incorreta: %+v", got)
+	}
+	if _, err := os.Stat(srv.Manager.ComposePath("app-renomeada")); err != nil {
+		t.Fatal("arquivo compose deveria existir no novo diretório")
+	}
+
+	// token migrou para o novo nome
+	if got := srv.Store.ListTokens("app-renomeada"); len(got) != 1 {
+		t.Fatal("token deveria migrar para o novo nome")
+	}
+}
+
+func TestRenameStackInvalido(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "outra", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+
+	casos := []struct {
+		body   string
+		status int
+	}{
+		{`{"new_name":"Nome Inválido!"}`, http.StatusBadRequest},
+		{`{"new_name":"app"}`, http.StatusBadRequest}, // mesmo nome
+		{`{"new_name":"outra"}`, http.StatusConflict}, // conflito
+	}
+	for _, c := range casos {
+		req, _ := http.NewRequest("POST", ts.URL+"/api/stacks/app/rename", strings.NewReader(c.body))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("POST rename %s: %v", c.body, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != c.status {
+			t.Errorf("body %s: esperava %d, obteve %d", c.body, c.status, res.StatusCode)
+		}
+	}
+}
+
+func TestStackInativaBloqueiaUp(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+
+	// desativa a stack
+	req, _ := http.NewRequest("PUT", ts.URL+"/api/stacks/app/status", strings.NewReader(`{"active":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("PUT status: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200 ao desativar, obteve %d", res.StatusCode)
+	}
+
+	// up deve ser bloqueado com 409
+	res, err = client.Post(ts.URL+"/api/stacks/app/up", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST up: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("up em stack inativa deveria retornar 409, obteve %d", res.StatusCode)
+	}
+}
+
+func TestInativarStackEmExecucaoBloqueado(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+
+	// sobe a stack de verdade
+	res, err := client.Post(ts.URL+"/api/stacks/app/up", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST up: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("up deveria ser aceito, obteve %d", res.StatusCode)
+	}
+
+	// aguarda o término da operação de up
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		run, ok := srv.Runner.Get("app")
+		if ok && !run.Status().Running {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	// tenta inativar com a stack rodando: deve ser bloqueado
+	req, _ := http.NewRequest("PUT", ts.URL+"/api/stacks/app/status", strings.NewReader(`{"active":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("PUT status: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("inativar stack em execução deveria retornar 409, obteve %d", res.StatusCode)
+	}
+
+	// limpeza: para a stack
+	res, err = client.Post(ts.URL+"/api/stacks/app/down", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST down: %v", err)
+	}
+	res.Body.Close()
+	deadline = time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		run, ok := srv.Runner.Get("app")
+		if ok && !run.Status().Running {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func TestUpdateStackInativaApenasPull(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+	raw, _, err := auth.CreateToken(srv.Store, "app")
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+	if _, err := srv.Store.SetStackActive("app", false); err != nil {
+		t.Fatalf("SetStackActive: %v", err)
+	}
+
+	// deploy via token em stack inativa: deve executar apenas pull,
+	// com streaming NDJSON (uma linha JSON por linha de terminal + linha final done=true)
+	req, _ := http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	req.Header.Set("x-api-key", raw)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST update: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "x-ndjson") {
+		t.Fatalf("Content-Type deveria ser NDJSON, obteve %q", ct)
+	}
+
+	var lines []deployLine
+	dec := json.NewDecoder(res.Body)
+	for dec.More() {
+		var l deployLine
+		if err := dec.Decode(&l); err != nil {
+			t.Fatalf("decodificar stream: %v", err)
+		}
+		lines = append(lines, l)
+	}
+	if len(lines) < 2 {
+		t.Fatalf("stream deveria ter logs + linha final, obteve %d linhas", len(lines))
+	}
+
+	last := lines[len(lines)-1]
+	if !last.Done {
+		t.Fatal("última linha do stream deveria ter done=true")
+	}
+	if last.Op != string(stack.OpPullOnly) {
+		t.Fatalf("stack inativa deveria executar %q, obteve %q", stack.OpPullOnly, last.Op)
+	}
+	if !last.Success || last.ExitCode == nil || *last.ExitCode != 0 {
+		t.Fatalf("deploy deveria ter sucesso: %+v", last)
+	}
+
+	// as linhas anteriores devem ser logs do terminal
+	if lines[0].Line == "" {
+		t.Fatal("linhas do stream devem conter o output do terminal")
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

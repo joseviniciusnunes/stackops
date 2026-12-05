@@ -1,0 +1,5 @@
+data/
+letsencrypt/
+.git/
+*.md
+.env

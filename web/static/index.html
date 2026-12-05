@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StackOps</title>
+  <link rel="stylesheet" href="/css/app.css" />
+  <link rel="icon" type="image/svg+xml" href="/img/logo.svg" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/theme/material-darker.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/yaml/yaml.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/properties/properties.min.js"></script>
+</head>
+<body>
+  <!-- Tela de login -->
+  <div id="view-login" class="login-screen hidden">
+    <form class="login-box" id="login-form">
+      <div class="brand login-brand"><img src="/img/logo.svg" alt="StackOps" class="brand-logo" /> StackOps</div>
+      <div class="field">
+        <label for="login-username">Usuário</label>
+        <input type="text" id="login-username" autocomplete="username" required />
+      </div>
+      <div class="field">
+        <label for="login-password">Senha</label>
+        <input type="password" id="login-password" autocomplete="current-password" required />
+      </div>
+      <p id="login-error" class="login-error hidden"></p>
+      <button type="submit" class="btn btn-primary login-btn">Entrar</button>
+      <p class="login-hint">padrão: admin / admin</p>
+    </form>
+  </div>
+
+  <div class="layout hidden" id="app-layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/img/logo.svg" alt="StackOps" class="brand-logo" /> StackOps
+      </div>
+      <nav class="menu">
+        <a href="#/" class="menu-item" data-route="stacks">📦 Stacks</a>
+        <a href="#/containers" class="menu-item" data-route="containers">🐳 Containers</a>
+        <a href="#/tokens" class="menu-item" data-route="tokens">🔑 Tokens</a>
+        <a href="#/settings" class="menu-item" data-route="settings">⚙ Configurações</a>
+      </nav>
+      <div class="sidebar-footer">
+        <span id="current-user"></span>
+        <a href="#" id="btn-logout" class="logout-link">sair</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- Lista de stacks -->
+      <section id="view-stacks" class="view">
+        <header class="view-header">
+          <h1>Stacks</h1>
+          <button class="btn btn-primary" id="btn-new-stack">+ Nova Stack</button>
+        </header>
+        <div id="stacks-list" class="cards"></div>
+        <p id="stacks-empty" class="empty hidden">Nenhuma stack criada ainda.</p>
+      </section>
+
+      <!-- Editor de stack -->
+      <section id="view-editor" class="view hidden">
+        <header class="view-header">
+          <button class="btn btn-ghost" id="btn-back">← Voltar</button>
+          <h1 id="editor-title">Nova Stack</h1>
+          <div class="actions">
+            <div class="status-toggle hidden" id="status-toggle" title="Stack inativa: deploys atualizam a imagem mas não sobem containers">
+              <span class="toggle-label" id="status-label">Ativa</span>
+              <label class="switch">
+                <input type="checkbox" id="status-checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <button class="btn hidden" id="btn-rename">✎ Renomear</button>
+            <button class="btn hidden" id="btn-recreate" title="Força a recriação dos containers (down + up --force-recreate)">⟳ Recriar</button>
+            <button class="btn btn-danger hidden" id="btn-down">■ Down</button>
+            <button class="btn btn-primary" id="btn-apply">✔ Apply</button>
+          </div>
+        </header>
+        <div class="field" id="field-name">
+          <label for="stack-name">Nome da stack</label>
+          <input type="text" id="stack-name" placeholder="minha-app" autocomplete="off" />
+        </div>
+        <div class="editor-wrap">
+          <textarea id="editor"></textarea>
+        </div>
+
+        <h2 class="terminal-title">Variáveis de ambiente (stack.env)</h2>
+        <p class="hint">
+          O arquivo <code>stack.env</code> será gravado na raiz da stack. Para usá-lo, referencie no seu compose:
+        </p>
+        <pre class="hint-code">services:
+  app:
+    image: minha-imagem
+    env_file:
+      - stack.env</pre>
+        <div class="editor-wrap">
+          <textarea id="env-editor"></textarea>
+        </div>
+      </section>
+
+      <!-- Tokens -->
+      <section id="view-tokens" class="view hidden">
+        <header class="view-header">
+          <h1>Tokens de atualização</h1>
+        </header>
+        <p class="hint">Tokens não expiram. Use no header <code>x-api-key</code> para atualizar a stack (pull + up):</p>
+        <pre class="hint-code">curl -X POST -H "x-api-key: SEU_TOKEN" https://DOMINIO/api/deploy</pre>
+        <div class="field">
+          <label for="token-stack">Stack</label>
+          <div class="row">
+            <select id="token-stack"></select>
+            <button class="btn btn-primary" id="btn-new-token">+ Gerar token</button>
+          </div>
+        </div>
+        <div id="new-token-box" class="token-box hidden">
+          <p>⚠ Copie o token agora. Ele não será exibido novamente.</p>
+          <code id="new-token-value"></code>
+          <button class="btn btn-ghost" id="btn-copy-token">Copiar</button>
+        </div>
+        <table class="table" id="tokens-table">
+          <thead><tr><th>Stack</th><th>Criado em</th><th></th></tr></thead>
+          <tbody id="tokens-body"></tbody>
+        </table>
+        <p id="tokens-empty" class="empty hidden">Nenhum token gerado.</p>
+      </section>
+
+      <!-- Containers -->
+      <section id="view-containers" class="view hidden">
+        <header class="view-header">
+          <h1>Containers</h1>
+          <div class="filter-group" id="containers-filter">
+            <button class="btn btn-sm filter-btn active" data-filter="running">Em execução</button>
+            <button class="btn btn-sm filter-btn" data-filter="all">Todos</button>
+          </div>
+          <span class="live-indicator" id="live-indicator">● ao vivo</span>
+        </header>
+        <div id="containers-loading" class="loading hidden">
+          <div class="spinner"></div>
+          <span>Carregando containers...</span>
+        </div>
+        <table class="table" id="containers-table">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Imagem</th>
+              <th>Estado</th>
+              <th>CPU</th>
+              <th>Memória</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="containers-body"></tbody>
+        </table>
+        <p id="containers-empty" class="empty hidden">Nenhum container encontrado.</p>
+      </section>
+
+      <!-- Configurações -->
+      <section id="view-settings" class="view hidden">
+        <header class="view-header">
+          <h1>Configurações</h1>
+        </header>
+        <h2 class="section-title">Alterar senha</h2>
+        <form id="password-form" class="password-form">
+          <div class="field">
+            <label for="pw-current">Senha atual</label>
+            <input type="password" id="pw-current" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="pw-new">Nova senha</label>
+            <input type="password" id="pw-new" autocomplete="new-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal do terminal da stack -->
+  <div id="terminal-modal" class="modal hidden">
+    <div class="modal-box">
+      <header class="modal-header">
+        <h2 id="terminal-modal-title">Terminal</h2>
+        <button class="btn btn-ghost" id="btn-close-terminal">✕</button>
+      </header>
+      <div id="terminal" class="terminal modal-terminal"></div>
+    </div>
+  </div>
+
+  <!-- Modal de logs do container -->
+  <div id="logs-modal" class="modal hidden">
+    <div class="modal-box modal-box-lg">
+      <header class="modal-header">
+        <h2 id="logs-modal-title">Logs</h2>
+        <div class="row">
+          <label class="autoscroll-toggle">
+            <input type="checkbox" id="logs-autoscroll" checked /> auto-scroll
+          </label>
+          <button class="btn btn-ghost" id="btn-close-logs">✕</button>
+        </div>
+      </header>
+      <div id="container-logs" class="terminal modal-terminal modal-terminal-lg"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>

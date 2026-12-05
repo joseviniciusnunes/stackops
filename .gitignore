@@ -1,0 +1,20 @@
+# Binários
+stackops
+*.exe
+*.test
+
+# Dados de execução (banco yaml, stacks, certificados)
+data/
+letsencrypt/
+
+# Ambiente local
+.env
+
+# Go
+vendor/
+
+# IDE/SO
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,312 @@
+// Package store implementa o banco de dados da aplicação em arquivo YAML.
+package store
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Stack representa uma aplicação gerenciada (um projeto docker compose).
+type Stack struct {
+	Name    string `yaml:"name"`
+	Content string `yaml:"content"`
+	// EnvContent é o conteúdo do arquivo stack.env gravado na raiz da stack.
+	EnvContent string `yaml:"env_content,omitempty"`
+	// Active controla se a stack pode subir containers.
+	// Inativa: deploys podem atualizar a imagem (pull), mas não sobem a stack.
+	Active    bool      `yaml:"active"`
+	CreatedAt time.Time `yaml:"created_at"`
+	UpdatedAt time.Time `yaml:"updated_at"`
+}
+
+// Token representa uma credencial de API (x-api-key) vinculada a uma stack.
+// Tokens não expiram.
+type Token struct {
+	ID        string    `yaml:"id"`
+	Stack     string    `yaml:"stack"`
+	TokenHash string    `yaml:"token_hash"`
+	CreatedAt time.Time `yaml:"created_at"`
+}
+
+// User representa um usuário da interface web.
+type User struct {
+	Username     string    `yaml:"username"`
+	PasswordHash string    `yaml:"password_hash"` // bcrypt
+	CreatedAt    time.Time `yaml:"created_at"`
+}
+
+// DB é a estrutura raiz persistida em disco.
+type DB struct {
+	Stacks []Stack `yaml:"stacks"`
+	Tokens []Token `yaml:"tokens"`
+	Users  []User  `yaml:"users"`
+}
+
+// Store gerencia a leitura e escrita do banco YAML com segurança de concorrência.
+type Store struct {
+	mu   sync.RWMutex
+	path string
+	db   DB
+}
+
+// Open abre (ou cria) o banco de dados no caminho informado.
+func Open(path string) (*Store, error) {
+	s := &Store{path: path}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("criar diretório do banco: %w", err)
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ler banco: %w", err)
+	}
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &s.db); err != nil {
+			return nil, fmt.Errorf("decodificar banco yaml: %w", err)
+		}
+	}
+	return s, nil
+}
+
+func (s *Store) saveLocked() error {
+	data, err := yaml.Marshal(&s.db)
+	if err != nil {
+		return fmt.Errorf("codificar banco yaml: %w", err)
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("gravar banco: %w", err)
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		return fmt.Errorf("renomear banco: %w", err)
+	}
+	return nil
+}
+
+// ErrNotFound indica que o recurso solicitado não existe.
+var ErrNotFound = errors.New("registro não encontrado")
+
+// ErrConflict indica violação de unicidade (ex.: nome de stack duplicado).
+var ErrConflict = errors.New("registro já existe")
+
+// UpsertStack cria ou atualiza uma stack.
+// Na criação, a stack nasce ativa; na atualização, o estado ativo é preservado.
+func (s *Store) UpsertStack(st Stack) (Stack, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	for i := range s.db.Stacks {
+		if s.db.Stacks[i].Name == st.Name {
+			s.db.Stacks[i].Content = st.Content
+			s.db.Stacks[i].EnvContent = st.EnvContent
+			s.db.Stacks[i].UpdatedAt = now
+			out := s.db.Stacks[i]
+			return out, s.saveLocked()
+		}
+	}
+	st.Active = true
+	st.CreatedAt = now
+	st.UpdatedAt = now
+	s.db.Stacks = append(s.db.Stacks, st)
+	return st, s.saveLocked()
+}
+
+// SetStackActive altera o estado ativo/inativo de uma stack.
+func (s *Store) SetStackActive(name string, active bool) (Stack, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.db.Stacks {
+		if s.db.Stacks[i].Name == name {
+			s.db.Stacks[i].Active = active
+			s.db.Stacks[i].UpdatedAt = time.Now().UTC()
+			out := s.db.Stacks[i]
+			return out, s.saveLocked()
+		}
+	}
+	return Stack{}, ErrNotFound
+}
+
+// GetStack retorna uma stack pelo nome.
+func (s *Store) GetStack(name string) (Stack, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, st := range s.db.Stacks {
+		if st.Name == name {
+			return st, nil
+		}
+	}
+	return Stack{}, ErrNotFound
+}
+
+// ListStacks retorna todas as stacks ordenadas por nome.
+func (s *Store) ListStacks() []Stack {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Stack, len(s.db.Stacks))
+	copy(out, s.db.Stacks)
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// RenameStack renomeia uma stack, migrando os tokens vinculados.
+func (s *Store) RenameStack(oldName, newName string) (Stack, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.db.Stacks {
+		if st.Name == newName {
+			return Stack{}, ErrConflict
+		}
+	}
+	for i := range s.db.Stacks {
+		if s.db.Stacks[i].Name == oldName {
+			s.db.Stacks[i].Name = newName
+			s.db.Stacks[i].UpdatedAt = time.Now().UTC()
+			for j := range s.db.Tokens {
+				if s.db.Tokens[j].Stack == oldName {
+					s.db.Tokens[j].Stack = newName
+				}
+			}
+			out := s.db.Stacks[i]
+			return out, s.saveLocked()
+		}
+	}
+	return Stack{}, ErrNotFound
+}
+
+// DeleteStack remove uma stack e os tokens vinculados a ela.
+func (s *Store) DeleteStack(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	stacks := s.db.Stacks[:0]
+	for _, st := range s.db.Stacks {
+		if st.Name == name {
+			found = true
+			continue
+		}
+		stacks = append(stacks, st)
+	}
+	if !found {
+		return ErrNotFound
+	}
+	s.db.Stacks = stacks
+	tokens := s.db.Tokens[:0]
+	for _, tk := range s.db.Tokens {
+		if tk.Stack != name {
+			tokens = append(tokens, tk)
+		}
+	}
+	s.db.Tokens = tokens
+	return s.saveLocked()
+}
+
+// AddToken registra um novo token.
+func (s *Store) AddToken(tk Token) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.db.Tokens {
+		if t.ID == tk.ID {
+			return ErrConflict
+		}
+	}
+	s.db.Tokens = append(s.db.Tokens, tk)
+	return s.saveLocked()
+}
+
+// ListTokens retorna os tokens (hashes) de uma stack.
+func (s *Store) ListTokens(stack string) []Token {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Token
+	for _, tk := range s.db.Tokens {
+		if tk.Stack == stack {
+			out = append(out, tk)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+// DeleteToken remove um token pelo ID.
+func (s *Store) DeleteToken(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, tk := range s.db.Tokens {
+		if tk.ID == id {
+			s.db.Tokens = append(s.db.Tokens[:i], s.db.Tokens[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return ErrNotFound
+}
+
+// FindTokenByHash localiza um token pelo hash SHA-256 do valor em texto claro.
+func (s *Store) FindTokenByHash(hash string) (Token, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, tk := range s.db.Tokens {
+		if tk.TokenHash == hash {
+			return tk, nil
+		}
+	}
+	return Token{}, ErrNotFound
+}
+
+// --- usuários ---
+
+// HasUsers indica se já existe algum usuário cadastrado.
+func (s *Store) HasUsers() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.db.Users) > 0
+}
+
+// AddUser registra um novo usuário.
+func (s *Store) AddUser(u User) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.db.Users {
+		if existing.Username == u.Username {
+			return ErrConflict
+		}
+	}
+	s.db.Users = append(s.db.Users, u)
+	return s.saveLocked()
+}
+
+// GetUser retorna um usuário pelo username.
+func (s *Store) GetUser(username string) (User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.db.Users {
+		if u.Username == username {
+			return u, nil
+		}
+	}
+	return User{}, ErrNotFound
+}
+
+// UpdateUserPassword altera a senha de um usuário.
+func (s *Store) UpdateUserPassword(username, passwordHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.db.Users {
+		if s.db.Users[i].Username == username {
+			s.db.Users[i].PasswordHash = passwordHash
+			return s.saveLocked()
+		}
+	}
+	return ErrNotFound
+}

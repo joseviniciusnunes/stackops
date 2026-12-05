@@ -1,0 +1,260 @@
+// Package docker consulta informações do daemon Docker local
+// (containers, stats e logs) via docker CLI.
+package docker
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Container representa um container Docker com seu estado e consumo atual.
+type Container struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Image    string  `json:"image"`
+	State    string  `json:"state"`  // running, exited, paused, ...
+	Status   string  `json:"status"` // texto legível, ex.: "Up 2 hours"
+	Project  string  `json:"project"`
+	CPUPerc  float64 `json:"cpu_perc"`
+	MemUsed  float64 `json:"mem_used"`  // bytes
+	MemLimit float64 `json:"mem_limit"` // bytes
+	MemPerc  float64 `json:"mem_perc"`
+}
+
+// idPattern valida IDs/nomes de container para evitar injeção de argumentos.
+var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+// ValidateID valida o identificador do container.
+func ValidateID(id string) error {
+	if !idPattern.MatchString(id) {
+		return fmt.Errorf("identificador de container inválido")
+	}
+	return nil
+}
+
+func dockerTimeout() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+// psJSON é o formato de `docker ps --format json`.
+type psJSON struct {
+	ID      string `json:"ID"`
+	Names   string `json:"Names"`
+	Image   string `json:"Image"`
+	State   string `json:"State"`
+	Status  string `json:"Status"`
+	Project string `json:"Project"`
+}
+
+// statsJSON é o formato de `docker stats --no-stream --format json`.
+type statsJSON struct {
+	Name     string `json:"Name"`
+	CPUPerc  string `json:"CPUPerc"`
+	MemUsage string `json:"MemUsage"` // "12.5MiB / 1.9GiB"
+	MemPerc  string `json:"MemPerc"`
+}
+
+// ListContainers retorna todos os containers (inclusive parados) com stats dos em execução.
+func ListContainers() ([]Container, error) {
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", "json").Output()
+	if err != nil {
+		return nil, fmt.Errorf("docker ps: %w", err)
+	}
+
+	containers := make([]Container, 0)
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var p psJSON
+		if err := json.Unmarshal([]byte(line), &p); err != nil {
+			continue
+		}
+		containers = append(containers, Container{
+			ID:      p.ID,
+			Name:    p.Names,
+			Image:   p.Image,
+			State:   p.State,
+			Status:  p.Status,
+			Project: p.Project,
+		})
+	}
+
+	mergeStats(containers)
+	return containers, nil
+}
+
+// mergeStats preenche CPU/memória dos containers em execução.
+// Falhas de stats não impedem a listagem.
+func mergeStats(containers []Container) {
+	hasRunning := false
+	for _, c := range containers {
+		if c.State == "running" {
+			hasRunning = true
+			break
+		}
+	}
+	if !hasRunning {
+		return
+	}
+
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "stats", "--no-stream", "--format", "json").Output()
+	if err != nil {
+		return
+	}
+
+	byName := make(map[string]statsJSON)
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var s statsJSON
+		if err := json.Unmarshal([]byte(line), &s); err != nil {
+			continue
+		}
+		byName[s.Name] = s
+	}
+
+	for i := range containers {
+		s, ok := byName[containers[i].Name]
+		if !ok {
+			continue
+		}
+		containers[i].CPUPerc = parsePerc(s.CPUPerc)
+		containers[i].MemPerc = parsePerc(s.MemPerc)
+		containers[i].MemUsed, containers[i].MemLimit = parseMemUsage(s.MemUsage)
+	}
+}
+
+// parsePerc converte "12.34%" em 12.34.
+func parsePerc(s string) float64 {
+	s = strings.TrimSuffix(strings.TrimSpace(s), "%")
+	var v float64
+	_, _ = fmt.Sscanf(s, "%g", &v)
+	return v
+}
+
+// parseMemUsage converte "12.5MiB / 1.944GiB" em bytes usados e limite.
+func parseMemUsage(s string) (used, limit float64) {
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return 0, 0
+	}
+	return parseBytes(strings.TrimSpace(parts[0])), parseBytes(strings.TrimSpace(parts[1]))
+}
+
+// parseBytes converte valores como "12.5MiB", "1.944GiB", "900kB" em bytes.
+func parseBytes(s string) float64 {
+	units := []struct {
+		suffix string
+		mult   float64
+	}{
+		{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10},
+		{"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"kB", 1e3}, {"B", 1},
+	}
+	for _, u := range units {
+		if strings.HasSuffix(s, u.suffix) {
+			num := strings.TrimSuffix(s, u.suffix)
+			var v float64
+			if _, err := fmt.Sscanf(num, "%g", &v); err == nil {
+				return v * u.mult
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// Logs retorna as últimas `tail` linhas de log do container.
+func Logs(id string, tail int) (string, error) {
+	if err := ValidateID(id); err != nil {
+		return "", err
+	}
+	if tail <= 0 || tail > 5000 {
+		tail = 200
+	}
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "logs", "--tail", fmt.Sprintf("%d", tail), "--timestamps", id)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("docker logs: %s", strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+// FollowLogs transmite as últimas `tail` linhas e continua enviando novas
+// linhas em tempo real (docker logs -f) até o contexto ser cancelado.
+// Cada linha é entregue via callback `fn`.
+func FollowLogs(ctx context.Context, id string, tail int, fn func(string)) error {
+	if err := ValidateID(id); err != nil {
+		return err
+	}
+	if tail <= 0 || tail > 5000 {
+		tail = 200
+	}
+	cmd := exec.CommandContext(ctx, "docker", "logs", "--follow", "--tail", fmt.Sprintf("%d", tail), "--timestamps", id)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("docker logs: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return fmt.Errorf("docker logs: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("docker logs: %w", err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); scanLines(stdout, fn) }()
+	go func() { defer wg.Done(); scanLines(stderr, fn) }()
+	wg.Wait()
+
+	if err := cmd.Wait(); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("docker logs: %w", err)
+	}
+	return nil
+}
+
+func scanLines(r io.Reader, fn func(string)) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		fn(sc.Text())
+	}
+}
+
+// Restart reinicia o container.
+func Restart(id string) error {
+	if err := ValidateID(id); err != nil {
+		return err
+	}
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "restart", id).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("docker restart: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
