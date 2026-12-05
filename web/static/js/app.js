@@ -42,6 +42,7 @@
   let currentStack = null; // nome da stack em edição (null = nova)
   let pollTimer = null;
   let logOffset = 0;
+  let preserveTerminalOnNextRoute = false;
 
   // ---------- autenticação ----------
   let loggedIn = false;
@@ -123,7 +124,9 @@
     stopContainersPolling();
     closeLogsModal();
     if (hash.startsWith("#/edit/")) {
-      showEditor(decodeURIComponent(hash.slice(7)));
+      const preserveTerminal = preserveTerminalOnNextRoute;
+      preserveTerminalOnNextRoute = false;
+      showEditor(decodeURIComponent(hash.slice(7)), preserveTerminal);
     } else if (hash === "#/new") {
       showEditor(null);
     } else if (hash.startsWith("#/containers")) {
@@ -270,11 +273,11 @@ networks:
     });
   }
 
-  async function showEditor(name) {
+  async function showEditor(name, preserveTerminal = false) {
     showView("editor");
     ensureEditor();
     currentStack = name;
-    closeTerminalModal();
+    if (!preserveTerminal) closeTerminalModal();
     $("#editor-title").textContent = name ? "Stack: " + name : "Nova Stack";
     $("#field-name").classList.toggle("hidden", !!name);
     $("#btn-down").classList.toggle("hidden", !name);
@@ -318,7 +321,11 @@ networks:
         await api("POST", "/api/stacks", { name, content, env_content: envContent });
       }
       currentStack = name;
-      location.hash = "#/edit/" + encodeURIComponent(name);
+      const editHash = "#/edit/" + encodeURIComponent(name);
+      if (location.hash !== editHash) {
+        preserveTerminalOnNextRoute = true;
+        location.hash = editHash;
+      }
       termLine("system", "compose gravado e validado. subindo stack...");
       await api("POST", "/api/stacks/" + encodeURIComponent(name) + "/up");
       startPolling(name);
