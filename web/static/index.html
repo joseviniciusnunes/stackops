@@ -39,11 +39,41 @@
         <img src="/img/logo.svg" alt="StackOps" class="brand-logo" /> StackOps
       </div>
       <nav class="menu">
-        <a href="#/" class="menu-item" data-route="stacks">📦 Stacks</a>
-        <a href="#/containers" class="menu-item" data-route="containers">🐳 Containers</a>
-        <a href="#/cron" class="menu-item" data-route="cron">⏱ Cron</a>
-        <a href="#/tokens" class="menu-item" data-route="tokens">🔑 Tokens</a>
-        <a href="#/settings" class="menu-item" data-route="settings">⚙ Configurações</a>
+        <a href="#/" class="menu-item" data-route="stacks">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7.5 12 3l8 4.5-8 4.5-8-4.5Z" />
+            <path d="m4 12 8 4.5 8-4.5M4 16.5l8 4.5 8-4.5" />
+          </svg>
+          <span>Stacks</span>
+        </a>
+        <a href="#/containers" class="menu-item" data-route="containers">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="10" rx="2" />
+            <path d="M7 7V4m4 3V4m4 3V4M7 17v3m4-3v3m4-3v3M1 10h2m-2 4h2m18-4h2m-2 4h2" />
+          </svg>
+          <span>Containers</span>
+        </a>
+        <a href="#/cron" class="menu-item" data-route="cron">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>Cron</span>
+        </a>
+        <a href="#/tokens" class="menu-item" data-route="tokens">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="8" cy="15" r="4" />
+            <path d="m11 12 8-8m-3 3 3 3m-6 0 3 3" />
+          </svg>
+          <span>Tokens</span>
+        </a>
+        <a href="#/settings" class="menu-item" data-route="settings">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.42 1.42-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2v-.48A1.7 1.7 0 0 0 12.36 18a1.7 1.7 0 0 0-1.88.34l-.06.06-1.42-1.42.06-.06A1.7 1.7 0 0 0 9.4 15a1.7 1.7 0 0 0-1.56-1.04H7v-2h.84A1.7 1.7 0 0 0 9.4 10.92a1.7 1.7 0 0 0-.34-1.88l-.06-.06L10.42 7.56l.06.06A1.7 1.7 0 0 0 12.36 7.28 1.7 1.7 0 0 0 13.4 5.72V5h2v.72A1.7 1.7 0 0 0 16.44 7.28a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.42 1.42-.06.06A1.7 1.7 0 0 0 19.4 10.24 1.7 1.7 0 0 0 20.96 11.28H21v2h-.04A1.7 1.7 0 0 0 19.4 15Z" />
+          </svg>
+          <span>Configurações</span>
+        </a>
       </nav>
       <div class="sidebar-footer">
         <span id="current-user"></span>
@@ -200,18 +230,26 @@
         <header class="view-header">
           <h1>Configurações</h1>
         </header>
-        <h2 class="section-title">Alterar senha</h2>
-        <form id="password-form" class="password-form">
-          <div class="field">
-            <label for="pw-current">Senha atual</label>
-            <input type="password" id="pw-current" autocomplete="current-password" required />
-          </div>
-          <div class="field">
-            <label for="pw-new">Nova senha</label>
-            <input type="password" id="pw-new" autocomplete="new-password" required />
-          </div>
-          <button type="submit" class="btn btn-primary">Salvar</button>
-        </form>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" role="tab" data-tab="security" aria-selected="true">Senha</button>
+          <button type="button" class="tab" role="tab" data-tab="about" aria-selected="false">Sobre</button>
+        </div>
+        <div class="tab-panel" data-panel="security" role="tabpanel">
+          <form id="password-form" class="password-form">
+            <div class="field">
+              <label for="pw-current">Senha atual</label>
+              <input type="password" id="pw-current" autocomplete="current-password" required />
+            </div>
+            <div class="field">
+              <label for="pw-new">Nova senha</label>
+              <input type="password" id="pw-new" autocomplete="new-password" required />
+            </div>
+            <button type="submit" class="btn btn-primary">Salvar</button>
+          </form>
+        </div>
+        <div class="tab-panel hidden" data-panel="about" role="tabpanel">
+          <p class="hint">Versão: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>
+        </div>
       </section>
     </main>
   </div>

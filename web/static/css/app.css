@@ -67,6 +67,10 @@ body {
     flex: 1;
 }
 .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
     color: var(--text-dim);
     text-decoration: none;
     padding: 10px 12px;
@@ -75,6 +79,16 @@ body {
     transition:
         background 0.15s,
         color 0.15s;
+}
+.menu-icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 .menu-item:hover {
     background: var(--bg-hover);
@@ -426,6 +440,33 @@ body {
 }
 .password-form {
     max-width: 360px;
+}
+
+/* Abas (configurações) */
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+}
+.tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-dim);
+    padding: 8px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    transition:
+        color 0.15s,
+        border-color 0.15s;
+}
+.tab:hover {
+    color: var(--text);
+}
+.tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
 }
 
 /* Containers */

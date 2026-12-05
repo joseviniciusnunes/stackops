@@ -27,7 +27,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-A versão e o commit são injetados no binário (visíveis em `GET /api/version`).
+A versão e o commit são injetados no binário e exibidos apenas na tela de configuração.
 
 ## Subindo em produção
 

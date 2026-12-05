@@ -35,13 +35,14 @@ func NewServer(st *store.Store, m *stack.Manager, rn *stack.Runner, sched *cron.
 // e protegida exclusivamente pelo header x-api-key (para uso em CI/CD).
 func (s *Server) Routes(mux *http.ServeMux) {
 	// públicas
-	mux.HandleFunc("GET /api/version", s.version)
+	mux.HandleFunc("GET /api/health-check", s.healthCheck)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/auth/me", s.me)
 
 	// protegidas por sessão
 	protected := http.NewServeMux()
+	protected.HandleFunc("GET /api/version", s.version)
 	protected.HandleFunc("GET /api/stacks", s.listStacks)
 	protected.HandleFunc("POST /api/stacks", s.createStack)
 	protected.HandleFunc("GET /api/stacks/{name}", s.getStack)
@@ -102,8 +103,16 @@ func storeErr(w http.ResponseWriter, err error) {
 	}
 }
 
+// --- health check ---
+
+func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 // --- versão ---
 
+// version expõe os metadados de build apenas para usuários autenticados
+// (exibidos na tela de configuração).
 func (s *Server) version(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
 		"version": version.Version,

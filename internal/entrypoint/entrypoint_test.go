@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/user"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -13,18 +14,21 @@ func fakeExec(t *testing.T) *struct {
 	binary string
 	args   []string
 	cred   *syscall.Credential
+	env    []string
 } {
 	t.Helper()
 	got := &struct {
 		binary string
 		args   []string
 		cred   *syscall.Credential
+		env    []string
 	}{}
 	orig := execProcess
 	t.Cleanup(func() { execProcess = orig })
 	execProcess = func(argv0 string, argv []string, envv []string) error {
 		got.binary = argv0
 		got.args = argv
+		got.env = envv
 		return nil
 	}
 	return got
@@ -50,6 +54,7 @@ func TestGroupIDsIncluiPrimario(t *testing.T) {
 			found = true
 		}
 	}
+
 	if !found {
 		t.Errorf("grupo primário %d ausente em %v", primary, groups)
 	}
@@ -72,5 +77,24 @@ func TestRunSemRootExecutaBinario(t *testing.T) {
 	}
 	if len(got.args) != 2 || got.args[1] != "--flag" {
 		t.Errorf("argv = %v, esperado [/bin/true --flag]", got.args)
+	}
+}
+
+func TestExecBinaryUsesTargetHome(t *testing.T) {
+	t.Setenv("HOME", "/root")
+	got := fakeExec(t)
+
+	if err := execBinary("/bin/true", nil, nil, "/home/stackops"); err != nil {
+		t.Fatalf("execBinary: %v", err)
+	}
+
+	var homes []string
+	for _, variable := range got.env {
+		if strings.HasPrefix(variable, "HOME=") {
+			homes = append(homes, strings.TrimPrefix(variable, "HOME="))
+		}
+	}
+	if len(homes) != 1 || homes[0] != "/home/stackops" {
+		t.Fatalf("HOME no ambiente = %v, esperado apenas /home/stackops", homes)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -46,7 +47,7 @@ func Default() Config {
 func Run(cfg Config) error {
 	if os.Geteuid() != 0 {
 		// Já estamos sem privilégios (ex.: `docker run --user`): nada a ajustar.
-		return execBinary(cfg.Binary, cfg.Args, nil)
+		return execBinary(cfg.Binary, cfg.Args, nil, "")
 	}
 
 	u, err := user.Lookup(cfg.User)
@@ -129,7 +130,7 @@ func Run(cfg Config) error {
 		Uid:    uint32(uid),
 		Gid:    uint32(gid),
 		Groups: groups,
-	})
+	}, u.HomeDir)
 }
 
 // chownTree transfere recursivamente a posse de dir para uid:gid.
@@ -194,14 +195,28 @@ var (
 // execBinary substitui o processo atual pelo binário da aplicação. Com cred
 // nil, herda o usuário/grupos atuais; caso contrário, descarta privilégios para
 // o UID/GID e grupos informados antes do exec.
-func execBinary(binary string, args []string, cred *syscall.Credential) error {
+func execBinary(binary string, args []string, cred *syscall.Credential, home string) error {
 	if cred != nil {
 		if err := dropPrivileges(cred); err != nil {
 			return err
 		}
 	}
 	argv := append([]string{binary}, args...)
-	if err := execProcess(binary, argv, os.Environ()); err != nil {
+	env := os.Environ()
+	if home != "" {
+		found := false
+		for i, variable := range env {
+			if strings.HasPrefix(variable, "HOME=") {
+				env[i] = "HOME=" + home
+				found = true
+				break
+			}
+		}
+		if !found {
+			env = append(env, "HOME="+home)
+		}
+	}
+	if err := execProcess(binary, argv, env); err != nil {
 		return fmt.Errorf("executando %s: %w", binary, err)
 	}
 	return nil

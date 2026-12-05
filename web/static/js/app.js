@@ -136,6 +136,7 @@
       loadTokensView();
     } else if (hash.startsWith("#/settings")) {
       showView("settings");
+      loadVersion();
     } else {
       showView("stacks");
       loadStacks();
@@ -145,6 +146,28 @@
   function showView(name) {
     $$(".view").forEach((v) => v.classList.add("hidden"));
     $("#view-" + name).classList.remove("hidden");
+  }
+
+  // versão exibida na tela de configuração (rota autenticada)
+  async function loadVersion() {
+    try {
+      const v = await api("GET", "/api/version");
+      $("#app-version").textContent = v.version || "dev";
+      $("#app-commit").textContent = v.commit || "unknown";
+    } catch (e) {
+      $("#app-version").textContent = "—";
+      $("#app-commit").textContent = "—";
+    }
+  }
+
+  // troca a aba ativa da tela de configuração
+  function selectSettingsTab(name) {
+    $$("#view-settings .tab").forEach((t) =>
+      t.classList.toggle("active", t.getAttribute("data-tab") === name)
+    );
+    $$("#view-settings .tab-panel").forEach((p) =>
+      p.classList.toggle("hidden", p.getAttribute("data-panel") !== name)
+    );
   }
 
   // ---------- stacks ----------
@@ -813,6 +836,9 @@ networks:
   $("#login-form").addEventListener("submit", doLogin);
   $("#btn-logout").addEventListener("click", (ev) => { ev.preventDefault(); doLogout(); });
   $("#password-form").addEventListener("submit", changePassword);
+  $$("#view-settings .tab").forEach((t) =>
+    t.addEventListener("click", () => selectSettingsTab(t.getAttribute("data-tab")))
+  );
   $("#containers-filter").querySelectorAll(".filter-btn").forEach((b) =>
     b.addEventListener("click", () => {
       containersFilter = b.getAttribute("data-filter");

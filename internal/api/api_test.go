@@ -118,6 +118,67 @@ func TestRotasProtegidasExigemSessao(t *testing.T) {
 	}
 }
 
+func TestHealthCheckPublico(t *testing.T) {
+	_, ts := newTestServer(t)
+	defer ts.Close()
+
+	// health-check é público e não expõe metadados de build
+	res, err := http.Get(ts.URL + "/api/health-check")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got["status"] != "ok" {
+		t.Fatalf("esperava status ok, obteve %+v", got)
+	}
+	if _, ok := got["version"]; ok {
+		t.Fatalf("health-check não deve expor versão: %+v", got)
+	}
+}
+
+func TestVersaoRequerSessao(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	// sem sessão a versão não é exposta
+	res, err := http.Get(ts.URL + "/api/version")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperava 401 sem sessão, obteve %d", res.StatusCode)
+	}
+
+	// autenticado, retorna version/commit
+	client := loginAs(t, srv, ts, "admin", "senha-forte")
+	res, err = client.Get(ts.URL + "/api/version")
+	if err != nil {
+		t.Fatalf("GET autenticado: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200 autenticado, obteve %d", res.StatusCode)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if _, ok := got["version"]; !ok {
+		t.Fatalf("resposta deve conter version: %+v", got)
+	}
+	if _, ok := got["commit"]; !ok {
+		t.Fatalf("resposta deve conter commit: %+v", got)
+	}
+}
+
 func TestLoginInvalido(t *testing.T) {
 	srv, ts := newTestServer(t)
 	defer ts.Close()
