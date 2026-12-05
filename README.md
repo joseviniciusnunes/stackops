@@ -31,12 +31,26 @@ A versão e o commit são injetados no binário (visíveis em `GET /api/version`
 ## Subindo em produção
 
 ```bash
-cp .env.example .env   # configure DOMAIN, ACME_EMAIL e JWT_SECRET
+cp .env.example .env   # configure DOMAIN, ACME_EMAIL, JWT_SECRET, DOCKER_GID e PUID/PGID
 docker network create traefik-proxy 2>/dev/null || true
 docker compose up -d
 ```
 
 Acesse `https://$DOMAIN` e entre com `admin` / `admin` (troque a senha em **Configurações**).
+
+### Permissões das pastas `./data` e do socket Docker
+
+O container roda com o UID/GID definidos em `PUID`/`PGID` (padrão `1000:1000`) e
+precisa de dois acessos no host:
+
+- **`./data`** — o dono da pasta deve ser `PUID:PGID`. Descubra com
+  `stat -c '%u:%g' ./data` e ajuste no `.env`. Se a pasta não existir, crie antes
+  de subir (`mkdir -p data`) para não ser criada como `root`.
+- **`/var/run/docker.sock`** — o `DOCKER_GID` deve bater com o grupo do socket
+  (`stat -c '%g' /var/run/docker.sock`).
+
+Se o app não conseguir gravar em `./data`, ele encerra no boot com uma mensagem
+indicando o ajuste de `PUID`/`PGID`.
 
 ## Atualização remota de uma stack (CI/CD)
 

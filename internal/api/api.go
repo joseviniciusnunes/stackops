@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/cron"
 	"github.com/joseviniciusnunes/stackops/internal/docker"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
@@ -20,12 +21,13 @@ type Server struct {
 	Store     *store.Store
 	Manager   *stack.Manager
 	Runner    *stack.Runner
+	Scheduler *cron.Scheduler
 	JWTSecret []byte
 }
 
 // NewServer cria o servidor da API.
-func NewServer(st *store.Store, m *stack.Manager, rn *stack.Runner, jwtSecret []byte) *Server {
-	return &Server{Store: st, Manager: m, Runner: rn, JWTSecret: jwtSecret}
+func NewServer(st *store.Store, m *stack.Manager, rn *stack.Runner, sched *cron.Scheduler, jwtSecret []byte) *Server {
+	return &Server{Store: st, Manager: m, Runner: rn, Scheduler: sched, JWTSecret: jwtSecret}
 }
 
 // Routes registra os endpoints da API no mux informado.
@@ -58,6 +60,12 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("GET /api/containers", s.listContainers)
 	protected.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
 	protected.HandleFunc("POST /api/containers/{id}/restart", s.restartContainer)
+	protected.HandleFunc("GET /api/cron", s.listJobs)
+	protected.HandleFunc("POST /api/cron", s.createJob)
+	protected.HandleFunc("PUT /api/cron/{id}", s.updateJob)
+	protected.HandleFunc("DELETE /api/cron/{id}", s.deleteJob)
+	protected.HandleFunc("POST /api/cron/{id}/run", s.runJobNow)
+	protected.HandleFunc("GET /api/cron/{id}/runs", s.jobRuns)
 	mux.Handle("/api/", auth.RequireAuth(s.JWTSecret, protected))
 
 	// pública: deploy via x-api-key (sem sessão, sem outro auth).
@@ -623,6 +631,150 @@ func (s *Server) restartContainer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- cron ---
+
+type jobRequest struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	Command  string `json:"command"`
+	Enabled  bool   `json:"enabled"`
+}
+
+type jobResponse struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Schedule  string `json:"schedule"`
+	Command   string `json:"command"`
+	Enabled   bool   `json:"enabled"`
+	NextRun   string `json:"next_run,omitempty"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (s *Server) toJobResponse(j store.Job) jobResponse {
+	resp := jobResponse{
+		ID:        j.ID,
+		Name:      j.Name,
+		Schedule:  j.Schedule,
+		Command:   j.Command,
+		Enabled:   j.Enabled,
+		CreatedAt: j.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt: j.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+	}
+	if next, ok := s.Scheduler.NextRun(j.ID); ok {
+		resp.NextRun = next.Format("2006-01-02T15:04:05Z07:00")
+	}
+	return resp
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
+	jobs := s.Scheduler.List()
+	out := make([]jobResponse, 0, len(jobs))
+	for _, j := range jobs {
+		out = append(out, s.toJobResponse(j))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
+	var req jobRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	if err := validateJob(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id, err := auth.NewID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	j, err := s.Store.UpsertJob(store.Job{
+		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command, Enabled: req.Enabled,
+	})
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if err := s.Scheduler.Upsert(j); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.toJobResponse(j))
+}
+
+func (s *Server) updateJob(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Store.GetJob(id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	var req jobRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	if err := validateJob(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	j, err := s.Store.UpsertJob(store.Job{
+		ID: id, Name: req.Name, Schedule: req.Schedule, Command: req.Command, Enabled: req.Enabled,
+	})
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if err := s.Scheduler.Upsert(j); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.toJobResponse(j))
+}
+
+func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Store.DeleteJob(id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	s.Scheduler.Delete(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) runJobNow(w http.ResponseWriter, r *http.Request) {
+	if err := s.Scheduler.RunNow(r.PathValue("id")); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) jobRuns(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Store.GetJob(id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	runs := s.Scheduler.Runs(id)
+	if runs == nil {
+		runs = []cron.Run{}
+	}
+	writeJSON(w, http.StatusOK, runs)
+}
+
+func validateJob(req jobRequest) error {
+	if strings.TrimSpace(req.Name) == "" {
+		return errors.New("nome é obrigatório")
+	}
+	if strings.TrimSpace(req.Command) == "" {
+		return errors.New("comando é obrigatório")
+	}
+	return cron.Validate(req.Schedule)
 }
 
 // --- update via x-api-key ---

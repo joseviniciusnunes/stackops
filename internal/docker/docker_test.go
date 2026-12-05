@@ -1,6 +1,49 @@
 package docker
 
-import "testing"
+import (
+	"context"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// fakeCommand substitui newCommand para simular a saída do docker CLI.
+func fakeCommand(t *testing.T, stdout, stderr string, exitCode int) {
+	t.Helper()
+	orig := newCommand
+	t.Cleanup(func() { newCommand = orig })
+	newCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "sh", "-c", `printf '%s' "$OUT"; printf '%s' "$ERR" >&2; exit "$CODE"`)
+		cmd.Env = append(cmd.Environ(),
+			"OUT="+stdout, "ERR="+stderr, "CODE="+strconv.Itoa(exitCode))
+		return cmd
+	}
+}
+
+func TestOutputIncluiStderr(t *testing.T) {
+	fakeCommand(t, "", "permission denied while trying to connect to the Docker daemon socket", 1)
+
+	_, err := output(context.Background(), "ps")
+	if err == nil {
+		t.Fatal("esperava erro")
+	}
+	if !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("erro deveria conter o stderr do docker, veio: %v", err)
+	}
+}
+
+func TestOutputSucesso(t *testing.T) {
+	fakeCommand(t, "linha de saida", "", 0)
+
+	out, err := output(context.Background(), "ps")
+	if err != nil {
+		t.Fatalf("não esperava erro: %v", err)
+	}
+	if string(out) != "linha de saida" {
+		t.Errorf("saída inesperada: %q", out)
+	}
+}
 
 func TestValidateID(t *testing.T) {
 	validos := []string{"abc123", "meu-container", "app_web_1", "a1b2c3d4e5f6"}

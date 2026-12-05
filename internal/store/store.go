@@ -42,11 +42,23 @@ type User struct {
 	CreatedAt    time.Time `yaml:"created_at"`
 }
 
+// Job representa uma tarefa agendada (cron) com um comando de terminal.
+type Job struct {
+	ID        string    `yaml:"id"`
+	Name      string    `yaml:"name"`
+	Schedule  string    `yaml:"schedule"`
+	Command   string    `yaml:"command"`
+	Enabled   bool      `yaml:"enabled"`
+	CreatedAt time.Time `yaml:"created_at"`
+	UpdatedAt time.Time `yaml:"updated_at"`
+}
+
 // DB é a estrutura raiz persistida em disco.
 type DB struct {
 	Stacks []Stack `yaml:"stacks"`
 	Tokens []Token `yaml:"tokens"`
 	Users  []User  `yaml:"users"`
+	Jobs   []Job   `yaml:"jobs,omitempty"`
 }
 
 // Store gerencia a leitura e escrita do banco YAML com segurança de concorrência.
@@ -262,6 +274,67 @@ func (s *Store) FindTokenByHash(hash string) (Token, error) {
 		}
 	}
 	return Token{}, ErrNotFound
+}
+
+// Path retorna o caminho do arquivo do banco de dados.
+func (s *Store) Path() string { return s.path }
+
+// --- jobs (cron) ---
+
+// UpsertJob cria ou atualiza um job.
+func (s *Store) UpsertJob(j Job) (Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	for i := range s.db.Jobs {
+		if s.db.Jobs[i].ID == j.ID {
+			s.db.Jobs[i].Name = j.Name
+			s.db.Jobs[i].Schedule = j.Schedule
+			s.db.Jobs[i].Command = j.Command
+			s.db.Jobs[i].Enabled = j.Enabled
+			s.db.Jobs[i].UpdatedAt = now
+			out := s.db.Jobs[i]
+			return out, s.saveLocked()
+		}
+	}
+	j.CreatedAt = now
+	j.UpdatedAt = now
+	s.db.Jobs = append(s.db.Jobs, j)
+	return j, s.saveLocked()
+}
+
+// ListJobs retorna todos os jobs.
+func (s *Store) ListJobs() []Job {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Job, len(s.db.Jobs))
+	copy(out, s.db.Jobs)
+	return out
+}
+
+// GetJob retorna um job pelo ID.
+func (s *Store) GetJob(id string) (Job, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, j := range s.db.Jobs {
+		if j.ID == id {
+			return j, nil
+		}
+	}
+	return Job{}, ErrNotFound
+}
+
+// DeleteJob remove um job pelo ID.
+func (s *Store) DeleteJob(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, j := range s.db.Jobs {
+		if j.ID == id {
+			s.db.Jobs = append(s.db.Jobs[:i], s.db.Jobs[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return ErrNotFound
 }
 
 // --- usuários ---

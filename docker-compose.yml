@@ -29,9 +29,15 @@ services:
 
   stackops:
     image: ghcr.io/joseviniciusnunes/stackops:latest
-    build: .
+    build:
+      context: .
+      args:
+        PUID: ${PUID:-1000}
+        PGID: ${PGID:-1000}
     container_name: stackops
     restart: unless-stopped
+    # roda com o mesmo UID/GID do dono da pasta ./data no host
+    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       DOMAIN: ${DOMAIN:-localhost}
       TRAEFIK_NETWORK: traefik-proxy

@@ -39,6 +39,7 @@
       <nav class="menu">
         <a href="#/" class="menu-item" data-route="stacks">📦 Stacks</a>
         <a href="#/containers" class="menu-item" data-route="containers">🐳 Containers</a>
+        <a href="#/cron" class="menu-item" data-route="cron">⏱ Agendamentos</a>
         <a href="#/tokens" class="menu-item" data-route="tokens">🔑 Tokens</a>
         <a href="#/settings" class="menu-item" data-route="settings">⚙ Configurações</a>
       </nav>
@@ -140,6 +141,7 @@
           <div class="spinner"></div>
           <span>Carregando containers...</span>
         </div>
+        <p id="containers-error" class="empty error-text hidden"></p>
         <table class="table" id="containers-table">
           <thead>
             <tr>
@@ -154,6 +156,32 @@
           <tbody id="containers-body"></tbody>
         </table>
         <p id="containers-empty" class="empty hidden">Nenhum container encontrado.</p>
+      </section>
+
+      <!-- Agendamentos (cron) -->
+      <section id="view-cron" class="view hidden">
+        <header class="view-header">
+          <h1>Agendamentos</h1>
+          <button class="btn btn-primary" id="btn-new-job">+ Novo agendamento</button>
+        </header>
+        <p class="hint">
+          Expressões cron de 5 campos: <code>minuto hora dia mês dia-semana</code>.
+          Ex.: <code>0 3 * * *</code> (todo dia às 3h), <code>*/15 * * * *</code> (a cada 15 min),
+          <code>@daily</code>, <code>@hourly</code>.
+        </p>
+        <table class="table" id="jobs-table">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Agendamento</th>
+              <th>Próxima execução</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body"></tbody>
+        </table>
+        <p id="jobs-empty" class="empty hidden">Nenhum agendamento criado.</p>
       </section>
 
       <!-- Configurações -->
@@ -201,6 +229,50 @@
         </div>
       </header>
       <div id="container-logs" class="terminal modal-terminal modal-terminal-lg"></div>
+    </div>
+  </div>
+
+  <!-- Modal de agendamento (criar/editar) -->
+  <div id="job-modal" class="modal hidden">
+    <div class="modal-box">
+      <header class="modal-header">
+        <h2 id="job-modal-title">Novo agendamento</h2>
+        <button class="btn btn-ghost" id="btn-close-job">✕</button>
+      </header>
+      <form id="job-form">
+        <div class="field">
+          <label for="job-name">Nome</label>
+          <input type="text" id="job-name" placeholder="backup diário" required />
+        </div>
+        <div class="field">
+          <label for="job-schedule">Expressão cron</label>
+          <input type="text" id="job-schedule" placeholder="0 3 * * *" required />
+        </div>
+        <div class="field">
+          <label for="job-command">Comando</label>
+          <textarea id="job-command" class="command-input" placeholder="docker system prune -f" required></textarea>
+        </div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input type="checkbox" id="job-enabled" checked /> Ativo
+          </label>
+        </div>
+        <div class="row">
+          <button type="submit" class="btn btn-primary">Salvar</button>
+          <button type="button" class="btn" id="btn-cancel-job">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal de execuções do job -->
+  <div id="runs-modal" class="modal hidden">
+    <div class="modal-box modal-box-lg">
+      <header class="modal-header">
+        <h2 id="runs-modal-title">Execuções</h2>
+        <button class="btn btn-ghost" id="btn-close-runs">✕</button>
+      </header>
+      <div id="runs-list" class="runs-list"></div>
     </div>
   </div>
 

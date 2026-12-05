@@ -4,8 +4,10 @@ package docker
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -44,6 +46,36 @@ func dockerTimeout() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 15*time.Second)
 }
 
+// newCommand permite substituir a criação do comando nos testes.
+var newCommand = exec.CommandContext
+
+// output executa o comando docker capturando stdout e stderr. Sem capturar o
+// stderr, uma falha de permissão no socket chegaria apenas como "exit status 1",
+// escondendo a mensagem real do daemon e dificultando o diagnóstico.
+func output(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := newCommand(ctx, "docker", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, errors.New(msg)
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+// Ping verifica se o daemon Docker está acessível.
+func Ping() error {
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	if _, err := output(ctx, "version", "--format", "{{.Server.Version}}"); err != nil {
+		return fmt.Errorf("sem acesso ao daemon docker: %w", err)
+	}
+	return nil
+}
+
 // psJSON é o formato de `docker ps --format json`.
 type psJSON struct {
 	ID      string `json:"ID"`
@@ -67,7 +99,7 @@ func ListContainers() ([]Container, error) {
 	ctx, cancel := dockerTimeout()
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", "json").Output()
+	out, err := output(ctx, "ps", "-a", "--format", "json")
 	if err != nil {
 		return nil, fmt.Errorf("docker ps: %w", err)
 	}
@@ -114,7 +146,7 @@ func mergeStats(containers []Container) {
 
 	ctx, cancel := dockerTimeout()
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", "stats", "--no-stream", "--format", "json").Output()
+	out, err := output(ctx, "stats", "--no-stream", "--format", "json")
 	if err != nil {
 		return
 	}

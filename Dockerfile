@@ -19,10 +19,16 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
 # ---- runtime ----
 FROM alpine:3.21
 
+# UID/GID do usuário da aplicação. Devem bater com o dono da pasta ./data no
+# host (descubra com: stat -c '%u:%g' ./data) para que o container possa gravar
+# nela. Ajuste via PUID/PGID no .env.
+ARG PUID=1000
+ARG PGID=1000
+
 # docker CLI + plugin compose para gerenciar as stacks a partir do container
 RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose \
-    && adduser -D -H stackops \
-    && addgroup -S docker && addgroup stackops docker
+    && (getent group "${PGID}" >/dev/null || addgroup -g "${PGID}" -S stackops) \
+    && (getent passwd "${PUID}" >/dev/null || adduser -D -H -u "${PUID}" -G "$(getent group "${PGID}" | cut -d: -f1)" stackops)
 
 WORKDIR /app
 COPY --from=build /out/stackops /app/stackops

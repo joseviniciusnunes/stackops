@@ -115,6 +115,7 @@
     const hash = location.hash || "#/";
     let current = "stacks";
     if (hash.startsWith("#/containers")) current = "containers";
+    else if (hash.startsWith("#/cron")) current = "cron";
     else if (hash.startsWith("#/tokens")) current = "tokens";
     else if (hash.startsWith("#/settings")) current = "settings";
     $$(".menu-item").forEach((a) => a.classList.toggle("active", a.getAttribute("data-route") === current));
@@ -128,6 +129,8 @@
     } else if (hash.startsWith("#/containers")) {
       showView("containers");
       startContainersPolling();
+    } else if (hash.startsWith("#/cron")) {
+      loadJobs();
     } else if (hash.startsWith("#/tokens")) {
       showView("tokens");
       loadTokensView();
@@ -431,6 +434,7 @@ networks:
     $("#containers-loading").classList.remove("hidden");
     $("#containers-table").classList.add("hidden");
     $("#containers-empty").classList.add("hidden");
+    $("#containers-error").classList.add("hidden");
     loadContainers();
     containersTimer = setInterval(loadContainers, 2000);
   }
@@ -468,6 +472,7 @@ networks:
         $("#containers-loading").classList.add("hidden");
         $("#containers-table").classList.remove("hidden");
       }
+      $("#containers-error").classList.add("hidden");
       $("#containers-empty").textContent = containersFilter === "running"
         ? "Nenhum container em execução."
         : "Nenhum container encontrado.";
@@ -501,7 +506,16 @@ networks:
         })
       );
     } catch (e) {
-      // mantém a tabela anterior em falhas transitórias de polling
+      // erro persistente (ex.: sem acesso ao socket do docker): encerra o
+      // loading e mostra a causa em vez de girar para sempre
+      if (!containersLoaded) {
+        containersLoaded = true;
+        $("#containers-loading").classList.add("hidden");
+        $("#containers-table").classList.add("hidden");
+      }
+      const errEl = $("#containers-error");
+      errEl.textContent = "Falha ao listar containers: " + e.message;
+      errEl.classList.remove("hidden");
     }
   }
 
@@ -566,6 +580,154 @@ networks:
         logsSource = null;
       }
     };
+  }
+
+  // ---------- cron / agendamentos ----------
+  let editingJobId = null;
+
+  async function loadJobs() {
+    showView("cron");
+    try {
+      const jobs = await api("GET", "/api/cron");
+      const body = $("#jobs-body");
+      $("#jobs-empty").classList.toggle("hidden", jobs.length > 0);
+      body.innerHTML = jobs.map((j) => {
+        const next = j.next_run ? new Date(j.next_run).toLocaleString("pt-BR") : "—";
+        const status = j.enabled
+          ? '<span class="state-badge state-running">ativo</span>'
+          : '<span class="state-badge state-other">inativo</span>';
+        return "<tr>" +
+          "<td><strong>" + esc(j.name) + "</strong><br><span class=\"metric\">" + esc(j.command) + "</span></td>" +
+          '<td><span class="metric">' + esc(j.schedule) + "</span></td>" +
+          '<td><span class="metric">' + esc(next) + "</span></td>" +
+          "<td>" + status + "</td>" +
+          '<td class="row-actions">' +
+          '<button class="btn btn-sm" data-action="run" data-id="' + esc(j.id) + '">▶ Executar</button> ' +
+          '<button class="btn btn-sm" data-action="runs" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">Histórico</button> ' +
+          '<button class="btn btn-sm" data-action="edit" data-id="' + esc(j.id) + '">Editar</button> ' +
+          '<button class="btn btn-sm btn-danger" data-action="delete" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">Excluir</button>' +
+          "</td></tr>";
+      }).join("");
+      body.querySelectorAll("button[data-action]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const action = b.getAttribute("data-action");
+          const id = b.getAttribute("data-id");
+          if (action === "run") runJobNow(id);
+          else if (action === "runs") openRunsModal(id, b.getAttribute("data-name"));
+          else if (action === "edit") openJobModal(id);
+          else if (action === "delete") deleteJob(id, b.getAttribute("data-name"));
+        })
+      );
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function openJobModal(id) {
+    editingJobId = id || null;
+    $("#job-modal-title").textContent = id ? "Editar agendamento" : "Novo agendamento";
+    if (id) {
+      try {
+        const jobs = await api("GET", "/api/cron");
+        const j = jobs.find((x) => x.id === id);
+        if (!j) throw new Error("agendamento não encontrado");
+        $("#job-name").value = j.name;
+        $("#job-schedule").value = j.schedule;
+        $("#job-command").value = j.command;
+        $("#job-enabled").checked = j.enabled;
+      } catch (e) {
+        toast(e.message, "error");
+        return;
+      }
+    } else {
+      $("#job-name").value = "";
+      $("#job-schedule").value = "";
+      $("#job-command").value = "";
+      $("#job-enabled").checked = true;
+    }
+    $("#job-modal").classList.remove("hidden");
+  }
+
+  function closeJobModal() {
+    $("#job-modal").classList.add("hidden");
+    editingJobId = null;
+  }
+
+  async function saveJob(ev) {
+    ev.preventDefault();
+    const payload = {
+      name: $("#job-name").value.trim(),
+      schedule: $("#job-schedule").value.trim(),
+      command: $("#job-command").value,
+      enabled: $("#job-enabled").checked,
+    };
+    try {
+      if (editingJobId) {
+        await api("PUT", "/api/cron/" + encodeURIComponent(editingJobId), payload);
+        toast("Agendamento atualizado");
+      } else {
+        await api("POST", "/api/cron", payload);
+        toast("Agendamento criado");
+      }
+      closeJobModal();
+      loadJobs();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function deleteJob(id, name) {
+    if (!confirm('Excluir o agendamento "' + name + '"?')) return;
+    try {
+      await api("DELETE", "/api/cron/" + encodeURIComponent(id));
+      toast("Agendamento excluído");
+      loadJobs();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function runJobNow(id) {
+    try {
+      await api("POST", "/api/cron/" + encodeURIComponent(id) + "/run");
+      toast("Execução iniciada");
+      setTimeout(loadJobs, 1500);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  async function openRunsModal(id, name) {
+    $("#runs-modal-title").textContent = "Execuções — " + name;
+    $("#runs-list").innerHTML = '<div class="loading"><div class="spinner"></div><span>carregando...</span></div>';
+    $("#runs-modal").classList.remove("hidden");
+    try {
+      const runs = await api("GET", "/api/cron/" + encodeURIComponent(id) + "/runs");
+      const list = $("#runs-list");
+      if (runs.length === 0) {
+        list.innerHTML = '<p class="empty">Nenhuma execução registrada.</p>';
+        return;
+      }
+      list.innerHTML = runs.map((r) => {
+        const dur = ((new Date(r.ended_at) - new Date(r.started_at)) / 1000).toFixed(1);
+        const cls = r.success ? "ok" : "fail";
+        const label = r.success ? "✔ sucesso" : "✖ falha (exit " + r.exit_code + ")";
+        const out = r.output && r.output.trim() !== ""
+          ? '<div class="run-output">' + esc(r.output) + "</div>"
+          : '<div class="run-output empty">(sem saída)</div>';
+        return '<div class="run-item">' +
+          '<div class="run-header">' +
+          '<span class="run-status ' + cls + '">' + label + "</span>" +
+          '<span class="run-time">' + esc(new Date(r.started_at).toLocaleString("pt-BR")) + " · " + dur + "s</span>" +
+          "</div>" + out + "</div>";
+      }).join("");
+    } catch (e) {
+      $("#runs-list").innerHTML = '<p class="empty">' + esc(e.message) + "</p>";
+    }
+  }
+
+  function closeRunsModal() {
+    $("#runs-modal").classList.add("hidden");
   }
 
   // ---------- tokens ----------
@@ -658,6 +820,17 @@ networks:
   $("#btn-close-terminal").addEventListener("click", closeTerminalModal);
   $("#terminal-modal").addEventListener("click", (ev) => {
     if (ev.target.id === "terminal-modal") closeTerminalModal();
+  });
+  $("#btn-new-job").addEventListener("click", () => openJobModal(null));
+  $("#job-form").addEventListener("submit", saveJob);
+  $("#btn-cancel-job").addEventListener("click", closeJobModal);
+  $("#btn-close-job").addEventListener("click", closeJobModal);
+  $("#job-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "job-modal") closeJobModal();
+  });
+  $("#btn-close-runs").addEventListener("click", closeRunsModal);
+  $("#runs-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "runs-modal") closeRunsModal();
   });
   window.addEventListener("hashchange", route);
 
