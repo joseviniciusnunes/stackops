@@ -139,7 +139,20 @@ func (s *Scheduler) NextRun(id string) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	return s.cron.Entry(entry).Next, true
+	// Entry.Next só é preenchido depois de Start(); antes disso calculamos
+	// a partir da própria expressão para o valor estar sempre disponível
+	if next := s.cron.Entry(entry).Next; !next.IsZero() {
+		return next, true
+	}
+	job, ok := s.jobs[id]
+	if !ok {
+		return time.Time{}, false
+	}
+	sched, err := cron.ParseStandard(job.Schedule)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return sched.Next(time.Now()), true
 }
 
 // Runs retorna o histórico de execuções de um job (mais recentes primeiro).
