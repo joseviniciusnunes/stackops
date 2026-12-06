@@ -98,6 +98,27 @@ func TestMiddlewareConfiancaNoProxy(t *testing.T) {
 	}
 }
 
+func TestRuleCIDRPublicoAcessadoAtrasDoTraefik(t *testing.T) {
+	rules := []Rule{{Path: "/*", CIDR: "131.100.60.0/22", Action: "allow"}}
+	middleware, err := New(func() []Rule { return rules }, "172.29.0.0/16")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := middleware(next)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/ip-rules", nil)
+	req.RemoteAddr = "172.29.0.2:4567"
+	req.Header.Set("X-Forwarded-For", "131.100.62.4")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("IP autorizado deveria passar pelo Traefik; status = %d", res.Code)
+	}
+}
+
 func TestNewRejeitaProxyConfiavelInvalido(t *testing.T) {
 	if _, err := New(func() []Rule { return nil }, "not-an-ip"); err == nil {
 		t.Fatal("New deveria rejeitar proxy confiável inválido")

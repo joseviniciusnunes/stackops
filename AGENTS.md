@@ -27,6 +27,7 @@ sem acoplamento desnecessário. A estrutura atual é:
 | `internal/docker` | Consulta ao daemon Docker (containers, stats, logs) |
 | `internal/registry` | Login/logout em registries privados via `DOCKER_CONFIG` no volume `/data` |
 | `internal/api` | Handlers HTTP da API REST |
+| `internal/requestlog` | Logs HTTP estruturados com redação de dados sensíveis |
 | `internal/web` | Servidor da interface web embutida |
 | `internal/version` | Versão/commit injetados em tempo de build |
 

@@ -216,6 +216,26 @@ func TestIPRulesCRUDOrdenadoEValidado(t *testing.T) {
 		t.Fatalf("ordem salva incorreta: status=%d regras=%+v", res.StatusCode, saved)
 	}
 
+	res, err = client.Get(ts.URL + "/api/ip-rules")
+	if err != nil {
+		t.Fatalf("GET regras após PUT: %v", err)
+	}
+	var reloaded []map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&reloaded); err != nil {
+		t.Fatalf("decode regras após PUT: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || len(reloaded) != 2 || reloaded[0]["action"] != "allow" {
+		t.Fatalf("GET após salvar não retornou regras: status=%d regras=%+v", res.StatusCode, reloaded)
+	}
+	reopened, err := store.Open(srv.Store.Path())
+	if err != nil {
+		t.Fatalf("reabrir banco após PUT: %v", err)
+	}
+	if got := reopened.ListIPRules(); len(got) != 2 || got[0].Action != "allow" || got[1].Action != "deny" {
+		t.Fatalf("regras não persistiram no banco após PUT: %+v", got)
+	}
+
 	req, _ = http.NewRequest(http.MethodPut, ts.URL+"/api/ip-rules",
 		strings.NewReader(`[{"path":"/api/deploy","cidr":"invalido","action":"allow"}]`))
 	req.Header.Set("Content-Type", "application/json")

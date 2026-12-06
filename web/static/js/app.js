@@ -44,6 +44,7 @@
   let logOffset = 0;
   let preserveTerminalOnNextRoute = false;
   let ipRules = [];
+  let savingIPRules = false;
 
   // ---------- autenticação ----------
   let loggedIn = false;
@@ -180,11 +181,16 @@
   }
 
   async function loadIPRules() {
+    $("#ip-rules-error").classList.add("hidden");
+    $("#ip-rules-empty").classList.add("hidden");
+    $("#ip-rules-table").classList.add("hidden");
     try {
       ipRules = await api("GET", "/api/ip-rules");
+      $("#ip-rules-error").classList.add("hidden");
       renderIPRules();
     } catch (e) {
-      toast(e.message, "error");
+      $("#ip-rules-error").textContent = "Não foi possível carregar as regras: " + e.message;
+      $("#ip-rules-error").classList.remove("hidden");
     }
   }
 
@@ -195,14 +201,19 @@
       '<td><code>' + esc(rule.cidr) + '</code></td><td>' +
       (rule.action === "allow" ? "Permitir" : "Negar") + '</td><td><div class="row">' +
       '<button type="button" class="btn btn-sm" data-ip-rule-up="' + index + '"' +
-      (index === 0 ? " disabled" : "") + ' aria-label="Mover regra para cima">↑</button>' +
+      (savingIPRules || index === 0 ? " disabled" : "") + ' aria-label="Mover regra para cima">↑</button>' +
       '<button type="button" class="btn btn-sm" data-ip-rule-down="' + index + '"' +
-      (index === ipRules.length - 1 ? " disabled" : "") + ' aria-label="Mover regra para baixo">↓</button>' +
-      '<button type="button" class="btn btn-sm btn-danger" data-ip-rule-delete="' + index + '">Excluir</button>' +
+      (savingIPRules || index === ipRules.length - 1 ? " disabled" : "") + ' aria-label="Mover regra para baixo">↓</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-ip-rule-delete="' + index + '"' +
+      (savingIPRules ? " disabled" : "") + '>Excluir</button>' +
       '</div></td></tr>'
     ).join("");
     $("#ip-rules-empty").classList.toggle("hidden", ipRules.length > 0);
     $("#ip-rules-table").classList.toggle("hidden", ipRules.length === 0);
+    $("#btn-save-ip-rules").disabled = savingIPRules;
+    $("#ip-rule-form").querySelectorAll("input, select, button").forEach((el) => {
+      el.disabled = savingIPRules;
+    });
   }
 
   function addIPRule(ev) {
@@ -215,15 +226,25 @@
     $("#ip-rule-path").value = "";
     $("#ip-rule-cidr").value = "";
     renderIPRules();
+    saveIPRules();
   }
 
   async function saveIPRules() {
+    if (savingIPRules) return;
+    savingIPRules = true;
+    renderIPRules();
     try {
       ipRules = await api("PUT", "/api/ip-rules", ipRules);
+      $("#ip-rules-error").classList.add("hidden");
       renderIPRules();
       toast("Regras salvas");
     } catch (e) {
+      $("#ip-rules-error").textContent = "Não foi possível salvar as regras: " + e.message;
+      $("#ip-rules-error").classList.remove("hidden");
       toast(e.message, "error");
+    } finally {
+      savingIPRules = false;
+      renderIPRules();
     }
   }
 
@@ -243,6 +264,7 @@
       ipRules.splice(index, 1);
     }
     renderIPRules();
+    saveIPRules();
   }
 
   // ---------- stacks ----------

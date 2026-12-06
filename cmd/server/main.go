@@ -19,6 +19,7 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/docker"
 	"github.com/joseviniciusnunes/stackops/internal/entrypoint"
 	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
+	"github.com/joseviniciusnunes/stackops/internal/requestlog"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/web"
@@ -95,10 +96,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("configuração de proxies confiáveis inválida: %v", err)
 	}
+	requestLogger := log.New(os.Stdout, "", 0)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           ipFilter(mux),
+		Handler:           requestlog.New(requestLogger, jwtSecret)(ipFilter(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

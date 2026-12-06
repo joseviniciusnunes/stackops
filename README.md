@@ -10,6 +10,7 @@ Gerenciador de stacks Docker Compose com deploy em produção via Traefik. Aplic
 - 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly, senhas com bcrypt. Usuário padrão na primeira execução: `admin` / `admin` (troque em **Configurações**). O segredo é configurado via variável `JWT_SECRET`.
 - ⏱ **Cron**: comandos de terminal agendados por expressão cron de 5 campos, com **timeout obrigatório por job** (em segundos, padrão `60`). Ao estourar o timeout, o comando e seus processos filhos são encerrados. O histórico das **30 últimas execuções** de cada job é persistido em disco (`data/runs/<job-id>/`), sobrevivendo a reinícios do container.
 - 🌐 **TLS automático**: domínio com certificado Let's Encrypt via Traefik.
+- 🧾 **Logs HTTP estruturados**: cada request gera uma linha JSON com headers, rota, body estruturado, status e duração. Senhas, tokens, cookies e headers de autenticação são redigidos; bodies de streaming são resumidos. Consulte com `docker compose logs stackops`.
 - 📋 **Logs limitados**: `json-file` com `max-size: 10m` / `max-file: 3` em todos os serviços para não encher o disco.
 - 🗄 **Registries privados**: cadastre host, usuário e token (ex.: GHCR) na tela **Registries**. O StackOps executa o `docker login` com o `DOCKER_CONFIG` no volume `/data`, então o pull das stacks usa essas credenciais mesmo que o `docker login` do host não esteja acessível dentro do container.
 - 🗂 **Menu lateral** preparado para novas features.
@@ -183,6 +184,7 @@ internal/
   auth/            geração/validação de tokens (SHA-256, comparação em tempo constante)
   stack/           ciclo de vida das stacks (compose, up/down/pull, streaming de logs)
   api/             API REST
+  requestlog/      logs HTTP JSON com redação de dados sensíveis
   web/             handler da interface web
   entrypoint/      ajuste de UID/GID e descarte de privilégios no boot
   cron/            agendamento e execução de comandos
