@@ -489,6 +489,15 @@ body {
     color: var(--accent);
     border-bottom-color: var(--accent);
 }
+.tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.tab-panel > .table {
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
 
 /* Containers */
 .filter-group {
