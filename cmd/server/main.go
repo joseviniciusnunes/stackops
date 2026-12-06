@@ -57,8 +57,13 @@ func main() {
 	// sobreviver a reinícios do container
 	manager.SetDockerConfig(cfg.DockerConfigDir)
 
-	if err := auth.EnsureDefaultUser(st); err != nil {
-		log.Fatalf("erro ao criar usuário padrão: %v", err)
+	var setupToken string
+	if !st.HasUsers() {
+		setupToken, err = auth.GenerateToken()
+		if err != nil {
+			log.Fatalf("erro ao gerar token de configuração inicial: %v", err)
+		}
+		log.Printf("Token de configuração inicial (cole na tela de acesso): %s", setupToken)
 	}
 
 	jwtSecret, err := auth.ParseSecret(cfg.JWTSecret)
@@ -86,6 +91,7 @@ func main() {
 
 	apiServer := api.NewServer(st, manager, runner, scheduler, jwtSecret)
 	apiServer.DockerConfigDir = cfg.DockerConfigDir
+	apiServer.SetupToken = setupToken
 
 	mux := http.NewServeMux()
 	apiServer.Routes(mux)
@@ -100,7 +106,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           requestlog.New(requestLogger, jwtSecret)(ipFilter(mux)),
+		Handler:           requestlog.New(requestLogger, jwtSecret, st)(ipFilter(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

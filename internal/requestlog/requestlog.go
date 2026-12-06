@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/store"
 )
 
 const maxCapturedBody = 64 * 1024
@@ -42,7 +43,7 @@ type logRecord struct {
 }
 
 // New cria middleware que registra cada request como uma linha JSON no logger.
-func New(logger *log.Logger, jwtSecret []byte) func(http.Handler) http.Handler {
+func New(logger *log.Logger, jwtSecret []byte, st *store.Store) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = log.Default()
 	}
@@ -64,7 +65,7 @@ func New(logger *log.Logger, jwtSecret []byte) func(http.Handler) http.Handler {
 				if panicValue != nil && !recorder.wroteHeader {
 					recorder.status = http.StatusInternalServerError
 				}
-				writeRecord(logger, jwtSecret, r, recorder, requestBody, responseBody, time.Since(started))
+				writeRecord(logger, jwtSecret, st, r, recorder, requestBody, responseBody, time.Since(started))
 				if panicValue != nil {
 					panic(panicValue)
 				}
@@ -75,11 +76,11 @@ func New(logger *log.Logger, jwtSecret []byte) func(http.Handler) http.Handler {
 	}
 }
 
-func writeRecord(logger *log.Logger, jwtSecret []byte, r *http.Request, response *responseRecorder, requestBody, responseBody *bodyCapture, duration time.Duration) {
+func writeRecord(logger *log.Logger, jwtSecret []byte, st *store.Store, r *http.Request, response *responseRecorder, requestBody, responseBody *bodyCapture, duration time.Duration) {
 	if !response.wroteHeader {
 		response.status = http.StatusOK
 	}
-	username, authenticated := auth.UsernameFromRequest(jwtSecret, r)
+	username, authenticated := auth.UsernameFromRequest(jwtSecret, st, r)
 	var custom map[string]any
 	if authenticated {
 		custom = map[string]any{"username": username}

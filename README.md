@@ -7,7 +7,7 @@ Gerenciador de stacks Docker Compose com deploy em produção via Traefik. Aplic
 - 📦 **Stacks**: crie e edite stacks Docker Compose em um editor YAML estilo VS Code (CodeMirror), com botão **Apply** que grava, valida (`docker compose config`) e sobe a stack (`docker compose up -d`), exibindo o terminal com os logs do comando em tempo real.
 - 🔑 **Tokens sem expiração**: gere tokens por stack para deploy remoto (pull + up) via header `x-api-key`. A rota `/api/deploy` é pública e protegida **exclusivamente** pelo token, que já identifica a stack — ideal para CI/CD.
 - 🛡️ **Allow list de IPs por path**: configure regras `allow`/`deny` ordenadas em **Configurações**. A primeira regra que corresponder ao IP e path vence; paths com regras negam IPs não listados e paths sem regras continuam liberados. Use `*` no final do path para aplicar por prefixo (ex.: `/api/deploy*`); sem `*`, a correspondência é exata. Suporta IPs e CIDRs IPv4/IPv6.
-- 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly, senhas com bcrypt. Usuário padrão na primeira execução: `admin` / `admin` (troque em **Configurações**). O segredo é configurado via variável `JWT_SECRET`.
+- 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly e senhas com bcrypt. No primeiro acesso, um token de configuração é exibido no terminal; cole-o na interface e cadastre a senha do usuário `admin`. O segredo JWT é configurado via variável `JWT_SECRET`.
 - ⏱ **Cron**: comandos de terminal agendados por expressão cron de 5 campos, com **timeout obrigatório por job** (em segundos, padrão `60`). Ao estourar o timeout, o comando e seus processos filhos são encerrados. O histórico das **30 últimas execuções** de cada job é persistido em disco (`data/runs/<job-id>/`), sobrevivendo a reinícios do container.
 - 🌐 **TLS automático**: domínio com certificado Let's Encrypt via Traefik.
 - 🧾 **Logs HTTP estruturados**: cada request gera uma linha JSON com headers, rota, body estruturado, status e duração. Senhas, tokens, cookies e headers de autenticação são redigidos; bodies de streaming são resumidos. Consulte com `docker compose logs stackops`.
@@ -142,6 +142,10 @@ Ou use o script, que carrega o `.env` e sobe com `go run`:
 ```
 
 O script exige `JWT_SECRET` (mín. 32 caracteres) no `.env` ou no ambiente.
+
+Na primeira inicialização sem usuário cadastrado, copie o token de configuração
+impresso no terminal e cole-o na tela de acesso do StackOps. Em seguida, defina
+a senha da conta `admin`; não existe senha padrão.
 Variáveis passadas na linha de comando têm precedência sobre o `.env`.
 
 > **Acesso ao socket do Docker (rodando direto no host):** o app usa o `docker`

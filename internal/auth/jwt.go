@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/joseviniciusnunes/stackops/internal/store"
 )
 
 // SessionCookie é o nome do cookie de sessão.
@@ -87,8 +89,11 @@ func sign(secret []byte, data string) string {
 // SessionTTL expõe a duração da sessão para configuração do cookie.
 func SessionTTL() time.Duration { return sessionTTL }
 
-// UsernameFromRequest extrai e valida o JWT do cookie da requisição.
-func UsernameFromRequest(secret []byte, r *http.Request) (string, bool) {
+// UsernameFromRequest extrai o JWT do cookie e confirma que o usuário ainda existe.
+func UsernameFromRequest(secret []byte, st *store.Store, r *http.Request) (string, bool) {
+	if st == nil {
+		return "", false
+	}
 	cookie, err := r.Cookie(SessionCookie)
 	if err != nil {
 		return "", false
@@ -97,14 +102,17 @@ func UsernameFromRequest(secret []byte, r *http.Request) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	if _, err := st.GetUser(username); err != nil {
+		return "", false
+	}
 	return username, true
 }
 
 // RequireAuth protege handlers exigindo JWT válido no cookie.
 // A rota pública de update via x-api-key NÃO passa por este middleware.
-func RequireAuth(secret []byte, next http.Handler) http.Handler {
+func RequireAuth(secret []byte, st *store.Store, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := UsernameFromRequest(secret, r); !ok {
+		if _, ok := UsernameFromRequest(secret, st, r); !ok {
 			http.Error(w, `{"error":"não autenticado"}`, http.StatusUnauthorized)
 			return
 		}

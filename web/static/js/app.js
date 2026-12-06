@@ -48,6 +48,8 @@
 
   // ---------- autenticação ----------
   let loggedIn = false;
+  let setupRequired = false;
+  let setupToken = "";
 
   function showLogin() {
     loggedIn = false;
@@ -55,6 +57,9 @@
     stopContainersPolling();
     $("#app-layout").classList.add("hidden");
     $("#view-login").classList.remove("hidden");
+    $("#login-form").classList.toggle("hidden", setupRequired);
+    $("#setup-token-form").classList.toggle("hidden", !setupRequired || !!setupToken);
+    $("#setup-password-form").classList.toggle("hidden", !setupRequired || !setupToken);
   }
 
   function showApp(username) {
@@ -85,6 +90,62 @@
         return;
       }
       $("#login-password").value = "";
+      showApp(data.username);
+    } catch (e) {
+      errEl.textContent = "erro de conexão";
+      errEl.classList.remove("hidden");
+    }
+  }
+
+  async function validateSetupToken(ev) {
+    ev.preventDefault();
+    const errEl = $("#setup-token-error");
+    errEl.classList.add("hidden");
+    try {
+      const res = await fetch("/api/auth/setup/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: $("#setup-token").value.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || "token inválido";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      setupToken = $("#setup-token").value.trim();
+      $("#setup-token").value = "";
+      $("#setup-password-form").classList.remove("hidden");
+      $("#setup-token-form").classList.add("hidden");
+      $("#setup-password").focus();
+    } catch (e) {
+      errEl.textContent = "erro de conexão";
+      errEl.classList.remove("hidden");
+    }
+  }
+
+  async function setupAdmin(ev) {
+    ev.preventDefault();
+    const errEl = $("#setup-password-error");
+    errEl.classList.add("hidden");
+    try {
+      const res = await fetch("/api/auth/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: setupToken,
+          password: $("#setup-password").value,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || "não foi possível cadastrar a senha";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      setupRequired = false;
+      setupToken = "";
+      $("#setup-password").value = "";
       showApp(data.username);
     } catch (e) {
       errEl.textContent = "erro de conexão";
@@ -226,7 +287,6 @@
     $("#ip-rule-path").value = "";
     $("#ip-rule-cidr").value = "";
     renderIPRules();
-    saveIPRules();
   }
 
   async function saveIPRules() {
@@ -264,7 +324,6 @@
       ipRules.splice(index, 1);
     }
     renderIPRules();
-    saveIPRules();
   }
 
   // ---------- stacks ----------
@@ -992,6 +1051,8 @@ networks:
     navigator.clipboard.writeText($("#new-token-value").textContent).then(() => toast("Token copiado"));
   });
   $("#login-form").addEventListener("submit", doLogin);
+  $("#setup-token-form").addEventListener("submit", validateSetupToken);
+  $("#setup-password-form").addEventListener("submit", setupAdmin);
   $("#btn-logout").addEventListener("click", (ev) => { ev.preventDefault(); doLogout(); });
   $("#password-form").addEventListener("submit", changePassword);
   $("#ip-rule-form").addEventListener("submit", addIPRule);
@@ -1029,7 +1090,7 @@ networks:
   });
   window.addEventListener("hashchange", route);
 
-  // verifica sessão existente ao carregar
+  // verifica sessão existente e se a configuração inicial está pendente
   (async () => {
     try {
       const res = await fetch("/api/auth/me");
@@ -1037,6 +1098,11 @@ networks:
         const data = await res.json();
         showApp(data.username);
         return;
+      }
+      const statusRes = await fetch("/api/auth/status");
+      if (statusRes.ok) {
+        const status = await statusRes.json();
+        setupRequired = status.setup_required === true;
       }
     } catch (e) { /* sem conexão */ }
     showLogin();

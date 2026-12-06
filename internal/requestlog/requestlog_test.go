@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/store"
 )
 
 func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
@@ -18,6 +20,17 @@ func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
 	session, err := auth.IssueJWT(secret, "admin")
 	if err != nil {
 		t.Fatalf("IssueJWT: %v", err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.yaml"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	hash, err := auth.HashPassword("senha-de-teste")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	if err := st.AddUser(store.User{Username: "admin", PasswordHash: hash}); err != nil {
+		t.Fatalf("AddUser: %v", err)
 	}
 
 	var output bytes.Buffer
@@ -46,7 +59,7 @@ func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
 	req.Header.Set("X-Api-Key", "api-key-secret")
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
 	res := httptest.NewRecorder()
-	New(logger, secret)(mux).ServeHTTP(res, req)
+	New(logger, secret, st)(mux).ServeHTTP(res, req)
 
 	if res.Code != http.StatusCreated {
 		t.Fatalf("status = %d, esperado %d", res.Code, http.StatusCreated)
@@ -123,7 +136,7 @@ func TestLogsStreamingWithoutBreakingFlush(t *testing.T) {
 	var output bytes.Buffer
 	logger := log.New(&output, "", 0)
 	writer := &flushTrackingWriter{header: make(http.Header)}
-	handler := New(logger, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := New(logger, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		flusher, ok := w.(http.Flusher)
 		if !ok {

@@ -29,9 +29,138 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatalf("stack.NewManager: %v", err)
 	}
 	srv := NewServer(st, m, stack.NewRunner(), newTestScheduler(t), []byte("segredo-de-teste-com-32-caracteres!"))
+	srv.SetupToken = "token-inicial-de-teste"
 	mux := http.NewServeMux()
 	srv.Routes(mux)
 	return srv, httptest.NewServer(mux)
+}
+
+func TestSetupInicialComToken(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	status, err := http.Get(ts.URL + "/api/auth/status")
+	if err != nil {
+		t.Fatalf("GET status: %v", err)
+	}
+	var statusBody map[string]bool
+	if err := json.NewDecoder(status.Body).Decode(&statusBody); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	status.Body.Close()
+	if !statusBody["setup_required"] {
+		t.Fatal("setup deveria estar pendente")
+	}
+
+	res, err := http.Post(ts.URL+"/api/auth/setup/validate", "application/json",
+		strings.NewReader(`{"token":"incorreto"}`))
+	if err != nil {
+		t.Fatalf("POST token inválido: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized || srv.Store.HasUsers() {
+		t.Fatalf("token inválido aceito: status=%d, usuários=%v", res.StatusCode, srv.Store.HasUsers())
+	}
+
+	res, err = http.Post(ts.URL+"/api/auth/setup/validate", "application/json",
+		strings.NewReader(`{"token":"token-inicial-de-teste"}`))
+	if err != nil {
+		t.Fatalf("POST token válido: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("token válido deveria ser aceito, obteve %d", res.StatusCode)
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar: %v", err)
+	}
+	client := &http.Client{Jar: jar}
+	body := `{"token":"token-inicial-de-teste","password":"senha-segura"}`
+	res, err = client.Post(ts.URL+"/api/auth/setup", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST setup: %v", err)
+	}
+	var setupBody map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&setupBody); err != nil {
+		t.Fatalf("decode setup: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusCreated || setupBody["username"] != "admin" {
+		t.Fatalf("setup inesperado: status=%d body=%v", res.StatusCode, setupBody)
+	}
+	if _, err := auth.Login(srv.Store, "admin", "senha-segura"); err != nil {
+		t.Fatalf("senha definida não autentica: %v", err)
+	}
+	if _, err := auth.Login(srv.Store, "admin", "admin"); err == nil {
+		t.Fatal("senha padrão admin/admin não deve autenticar")
+	}
+	res, err = client.Get(ts.URL + "/api/auth/me")
+	if err != nil {
+		t.Fatalf("GET sessão após setup: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("cadastro deveria iniciar sessão, obteve %d", res.StatusCode)
+	}
+	status, err = http.Get(ts.URL + "/api/auth/status")
+	if err != nil {
+		t.Fatalf("GET status após setup: %v", err)
+	}
+	if err := json.NewDecoder(status.Body).Decode(&statusBody); err != nil {
+		t.Fatalf("decode status após setup: %v", err)
+	}
+	status.Body.Close()
+	if statusBody["setup_required"] {
+		t.Fatal("setup não deveria continuar pendente após cadastrar admin")
+	}
+
+	res, err = client.Post(ts.URL+"/api/auth/setup", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST setup repetido: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("setup repetido deveria ser rejeitado, obteve %d", res.StatusCode)
+	}
+}
+
+func TestTokenDeUsuarioInexistenteEhRecusado(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	session, err := auth.IssueJWT(srv.JWTSecret, "removido")
+	if err != nil {
+		t.Fatalf("IssueJWT: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/stacks", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET stacks: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("usuário inexistente deveria receber 401, obteve %d", res.StatusCode)
+	}
+
+	req, err = http.NewRequest(http.MethodGet, ts.URL+"/api/auth/me", nil)
+	if err != nil {
+		t.Fatalf("NewRequest /me: %v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET me: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("/me deveria rejeitar usuário inexistente, obteve %d", res.StatusCode)
+	}
 }
 
 // newTestScheduler cria um scheduler com histórico em diretório temporário.

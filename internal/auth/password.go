@@ -1,10 +1,9 @@
-// Package auth - autenticação de usuários (senhas bcrypt e usuário padrão).
+// Package auth - autenticação de usuários com senhas bcrypt.
 package auth
 
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"golang.org/x/crypto/bcrypt"
@@ -40,20 +39,4 @@ func Login(st *store.Store, username, password string) (store.User, error) {
 		return store.User{}, ErrInvalidCredentials
 	}
 	return u, nil
-}
-
-// EnsureDefaultUser cria o usuário admin:admin na primeira execução (banco vazio).
-func EnsureDefaultUser(st *store.Store) error {
-	if st.HasUsers() {
-		return nil
-	}
-	hash, err := HashPassword("admin")
-	if err != nil {
-		return err
-	}
-	return st.AddUser(store.User{
-		Username:     "admin",
-		PasswordHash: hash,
-		CreatedAt:    time.Now().UTC(),
-	})
 }

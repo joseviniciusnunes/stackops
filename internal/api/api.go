@@ -2,6 +2,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,11 +22,12 @@ import (
 
 // Server agrupa as dependências dos handlers.
 type Server struct {
-	Store     *store.Store
-	Manager   *stack.Manager
-	Runner    *stack.Runner
-	Scheduler *cron.Scheduler
-	JWTSecret []byte
+	Store      *store.Store
+	Manager    *stack.Manager
+	Runner     *stack.Runner
+	Scheduler  *cron.Scheduler
+	JWTSecret  []byte
+	SetupToken string
 	// DockerConfigDir é o DOCKER_CONFIG usado no login dos registries.
 	DockerConfigDir string
 }
@@ -41,7 +43,10 @@ func NewServer(st *store.Store, m *stack.Manager, rn *stack.Runner, sched *cron.
 func (s *Server) Routes(mux *http.ServeMux) {
 	// públicas
 	mux.HandleFunc("GET /api/health-check", s.healthCheck)
+	mux.HandleFunc("GET /api/auth/status", s.authStatus)
 	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("POST /api/auth/setup/validate", s.validateSetupToken)
+	mux.HandleFunc("POST /api/auth/setup", s.setupAdmin)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/auth/me", s.me)
 
@@ -77,7 +82,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("DELETE /api/cron/{id}", s.deleteJob)
 	protected.HandleFunc("POST /api/cron/{id}/run", s.runJobNow)
 	protected.HandleFunc("GET /api/cron/{id}/runs", s.jobRuns)
-	mux.Handle("/api/", auth.RequireAuth(s.JWTSecret, protected))
+	mux.Handle("/api/", auth.RequireAuth(s.JWTSecret, s.Store, protected))
 
 	// pública: deploy via x-api-key (sem sessão, sem outro auth).
 	// O token identifica a stack, então a rota não recebe o nome.
@@ -132,6 +137,83 @@ func (s *Server) version(w http.ResponseWriter, r *http.Request) {
 
 // --- autenticação ---
 
+func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": !s.Store.HasUsers()})
+}
+
+type setupTokenRequest struct {
+	Token string `json:"token"`
+}
+
+func (s *Server) validSetupToken(token string) bool {
+	if s.SetupToken == "" || s.Store.HasUsers() || len(token) != len(s.SetupToken) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(s.SetupToken)) == 1
+}
+
+func (s *Server) validateSetupToken(w http.ResponseWriter, r *http.Request) {
+	var req setupTokenRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	if !s.validSetupToken(req.Token) {
+		writeError(w, http.StatusUnauthorized, "token inválido ou configuração já concluída")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type setupAdminRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
+	var req setupAdminRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		return
+	}
+	if !s.validSetupToken(req.Token) {
+		writeError(w, http.StatusUnauthorized, "token inválido ou configuração já concluída")
+		return
+	}
+	if len(req.Password) < 4 {
+		writeError(w, http.StatusBadRequest, "a senha deve ter ao menos 4 caracteres")
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	user := store.User{Username: "admin", PasswordHash: hash, CreatedAt: time.Now().UTC()}
+	if err := s.Store.AddUser(user); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "a configuração inicial já foi concluída")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	token, err := auth.IssueJWT(s.JWTSecret, user.Username)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.SessionCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   int(auth.SessionTTL().Seconds()),
+	})
+	writeJSON(w, http.StatusCreated, map[string]string{"username": user.Username})
+}
+
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -177,7 +259,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	username, ok := auth.UsernameFromRequest(s.JWTSecret, r)
+	username, ok := auth.UsernameFromRequest(s.JWTSecret, s.Store, r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "não autenticado")
 		return
@@ -191,7 +273,7 @@ type passwordRequest struct {
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
-	username, ok := auth.UsernameFromRequest(s.JWTSecret, r)
+	username, ok := auth.UsernameFromRequest(s.JWTSecret, s.Store, r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "não autenticado")
 		return

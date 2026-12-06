@@ -15,22 +15,41 @@
 </head>
 
 <body>
-  <!-- Tela de login -->
+  <!-- Acesso e configuração inicial -->
   <div id="view-login" class="login-screen hidden">
-    <form class="login-box" id="login-form">
+    <div class="login-box">
       <div class="brand login-brand"><img src="/img/logo.svg" alt="StackOps" class="brand-logo" /> StackOps</div>
-      <div class="field">
-        <label for="login-username">Usuário</label>
-        <input type="text" id="login-username" autocomplete="username" required />
-      </div>
-      <div class="field">
-        <label for="login-password">Senha</label>
-        <input type="password" id="login-password" autocomplete="current-password" required />
-      </div>
-      <p id="login-error" class="login-error hidden"></p>
-      <button type="submit" class="btn btn-primary login-btn">Entrar</button>
-      <p class="login-hint">padrão: admin / admin</p>
-    </form>
+      <form id="login-form">
+        <div class="field">
+          <label for="login-username">Usuário</label>
+          <input type="text" id="login-username" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Senha</label>
+          <input type="password" id="login-password" autocomplete="current-password" required />
+        </div>
+        <p id="login-error" class="login-error hidden"></p>
+        <button type="submit" class="btn btn-primary login-btn">Entrar</button>
+      </form>
+      <form id="setup-token-form" class="hidden">
+        <p class="login-hint">Cole o token de configuração exibido no terminal para iniciar.</p>
+        <div class="field">
+          <label for="setup-token">Token de configuração</label>
+          <input type="password" id="setup-token" autocomplete="off" required />
+        </div>
+        <p id="setup-token-error" class="login-error hidden"></p>
+        <button type="submit" class="btn btn-primary login-btn">Continuar</button>
+      </form>
+      <form id="setup-password-form" class="hidden">
+        <p class="login-hint">Crie a senha da conta de administrador.</p>
+        <div class="field">
+          <label for="setup-password">Senha do admin</label>
+          <input type="password" id="setup-password" autocomplete="new-password" minlength="4" required />
+        </div>
+        <p id="setup-password-error" class="login-error hidden"></p>
+        <button type="submit" class="btn btn-primary login-btn">Cadastrar senha</button>
+      </form>
+    </div>
   </div>
 
   <div class="layout hidden" id="app-layout">
