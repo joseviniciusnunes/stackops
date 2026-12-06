@@ -240,10 +240,9 @@ func Logs(id string, tail int) (string, error) {
 	return string(out), nil
 }
 
-// FollowLogs transmite as últimas `tail` linhas e continua enviando novas
-// linhas em tempo real (docker logs -f) até o contexto ser cancelado.
-// Cada linha é entregue via callback `fn`.
-func FollowLogs(ctx context.Context, id string, tail int, fn func(string)) error {
+// FollowLogs transmite as últimas `tail` linhas e continua enviando novos
+// fragmentos em tempo real (docker logs -f) até o contexto ser cancelado.
+func FollowLogs(ctx context.Context, id string, tail int, fn func(stream, chunk string)) error {
 	if err := ValidateID(id); err != nil {
 		return err
 	}
@@ -265,8 +264,8 @@ func FollowLogs(ctx context.Context, id string, tail int, fn func(string)) error
 
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); scanLines(stdout, fn) }()
-	go func() { defer wg.Done(); scanLines(stderr, fn) }()
+	go func() { defer wg.Done(); scanChunks(stdout, "stdout", fn) }()
+	go func() { defer wg.Done(); scanChunks(stderr, "stderr", fn) }()
 	wg.Wait()
 
 	if err := cmd.Wait(); err != nil && ctx.Err() == nil {
@@ -275,11 +274,16 @@ func FollowLogs(ctx context.Context, id string, tail int, fn func(string)) error
 	return nil
 }
 
-func scanLines(r io.Reader, fn func(string)) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		fn(sc.Text())
+func scanChunks(r io.Reader, stream string, fn func(stream, chunk string)) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			fn(stream, string(buf[:n]))
+		}
+		if err != nil {
+			return
+		}
 	}
 }
 

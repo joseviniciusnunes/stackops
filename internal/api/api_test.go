@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -178,12 +177,12 @@ func TestContainerLogsSSESerializaSaidaDoDocker(t *testing.T) {
 	binDir := t.TempDir()
 	dockerPath := filepath.Join(binDir, "docker")
 	script := "#!/bin/sh\n" +
-		"i=0\n" +
-		"while [ \"$i\" -lt 20 ]; do\n" +
-		"  printf 'stdout-%s\\n' \"$i\"\n" +
-		"  printf 'stderr-%s\\n' \"$i\" >&2\n" +
-		"  i=$((i + 1))\n" +
-		"done\n"
+		"printf 'stdout-pending'\n" +
+		"sleep 0.1\n" +
+		"printf '%s\\n' '-complete'\n" +
+		"printf 'stderr-pending' >&2\n" +
+		"sleep 0.1\n" +
+		"printf '%s\\n' '-complete' >&2\n"
 	if err := os.WriteFile(dockerPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("criar docker falso: %v", err)
 	}
@@ -195,21 +194,18 @@ func TestContainerLogsSSESerializaSaidaDoDocker(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/containers/container-id/logs?follow=1", nil)
 	srv.streamContainerLogs(rec, req, "container-id", 40)
 
-	const expectedLines = 40
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status inesperado: %d body=%s", rec.Code, body)
 	}
-	if got := strings.Count(body, `data: {"line":`); got != expectedLines {
-		t.Fatalf("quantidade de eventos SSE incorreta: esperado %d, obteve %d: %s", expectedLines, got, body)
+	if !strings.Contains(body, `{"stream":"stdout","chunk":"stdout-pending"}`) {
+		t.Errorf("fragmento stdout sem quebra de linha não foi transmitido imediatamente: %s", body)
 	}
-	for i := 0; i < 20; i++ {
-		for _, prefix := range []string{"stdout", "stderr"} {
-			line := `data: {"line":"` + prefix + "-" + strconv.Itoa(i) + `"}`
-			if got := strings.Count(body, line); got != 1 {
-				t.Errorf("linha %s deveria aparecer uma vez, apareceu %d", line, got)
-			}
-		}
+	if !strings.Contains(body, `{"stream":"stderr","chunk":"stderr-pending"}`) {
+		t.Errorf("fragmento stderr sem quebra de linha não foi transmitido imediatamente: %s", body)
+	}
+	if !strings.Contains(body, `"-complete\n"`) {
+		t.Errorf("fragmento final da linha não foi transmitido: %s", body)
 	}
 }
 

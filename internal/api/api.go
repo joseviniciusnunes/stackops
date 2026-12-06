@@ -763,16 +763,20 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 		return nil
 	}
 
-	lines := make(chan string, 64)
+	type logChunk struct {
+		stream string
+		data   string
+	}
+	chunks := make(chan logChunk, 64)
 	followDone := make(chan error, 1)
 	go func() {
-		err := docker.FollowLogs(ctx, id, tail, func(line string) {
+		err := docker.FollowLogs(ctx, id, tail, func(stream, chunk string) {
 			select {
-			case lines <- line:
+			case chunks <- logChunk{stream: stream, data: chunk}:
 			case <-ctx.Done():
 			}
 		})
-		close(lines)
+		close(chunks)
 		followDone <- err
 	}()
 
@@ -780,7 +784,7 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 	defer heartbeat.Stop()
 	for {
 		select {
-		case line, ok := <-lines:
+		case chunk, ok := <-chunks:
 			if !ok {
 				if err := <-followDone; err != nil && ctx.Err() == nil {
 					payload, marshalErr := json.Marshal(map[string]string{"message": err.Error()})
@@ -793,7 +797,10 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 				}
 				return
 			}
-			payload, err := json.Marshal(map[string]string{"line": line})
+			payload, err := json.Marshal(struct {
+				Stream string `json:"stream"`
+				Chunk  string `json:"chunk"`
+			}{Stream: chunk.stream, Chunk: chunk.data})
 			if err != nil {
 				payload = []byte(`{"message":"falha ao serializar linha de log"}`)
 				if writeErr := writeEvent("log-error", payload); writeErr != nil {

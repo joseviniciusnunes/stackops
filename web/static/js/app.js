@@ -837,31 +837,47 @@ networks:
     const source = new EventSource(url);
     logsSource = source;
     let first = true;
-    let pendingLines = [];
+    let pendingChunks = [];
     let renderScheduled = false;
+    const currentLines = { stdout: null, stderr: null };
 
-    function renderPendingLines() {
+    function renderPendingChunks() {
       renderScheduled = false;
       if (logsSource !== source) {
-        pendingLines = [];
+        pendingChunks = [];
         return;
       }
-      if (pendingLines.length === 0) return;
+      if (pendingChunks.length === 0) return;
       if (first) {
         term.replaceChildren();
         first = false;
       }
       const fragment = document.createDocumentFragment();
-      pendingLines.forEach((line) => {
-        const div = document.createElement("div");
-        div.className = "t-stdout";
-        div.textContent = line;
-        fragment.appendChild(div);
+      pendingChunks.forEach(({ stream, chunk }) => {
+        const output = stream === "stderr" ? "stderr" : "stdout";
+        const parts = chunk.split("\n");
+        parts.forEach((part, index) => {
+          const endsLine = index < parts.length - 1;
+          let line = currentLines[output];
+          if (!line && (part.length > 0 || endsLine)) {
+            line = document.createElement("div");
+            line.className = "t-" + output;
+            fragment.appendChild(line);
+            currentLines[output] = line;
+          }
+          if (line && part.length > 0) {
+            line.appendChild(document.createTextNode(part));
+          }
+          if (endsLine) currentLines[output] = null;
+        });
       });
-      pendingLines = [];
+      pendingChunks = [];
       term.appendChild(fragment);
       while (term.childElementCount > 1000) {
-        term.firstElementChild.remove();
+        const firstChild = term.firstElementChild;
+        if (currentLines.stdout === firstChild) currentLines.stdout = null;
+        if (currentLines.stderr === firstChild) currentLines.stderr = null;
+        firstChild.remove();
       }
       if ($("#logs-autoscroll").checked) {
         term.scrollTop = term.scrollHeight;
@@ -869,7 +885,7 @@ networks:
     }
 
     function showStreamStatus(message) {
-      renderPendingLines();
+      renderPendingChunks();
       if (first) {
         term.replaceChildren();
         first = false;
@@ -887,35 +903,39 @@ networks:
     };
 
     source.onmessage = (ev) => {
-      let line = ev.data;
+      let chunk;
       try {
-        line = JSON.parse(ev.data).line;
-      } catch (e) { /* usa o texto cru */ }
-      pendingLines.push(line);
+        const data = JSON.parse(ev.data);
+        chunk = { stream: data.stream, chunk: data.chunk };
+      } catch (e) {
+        chunk = { stream: "stdout", chunk: ev.data };
+      }
+      if (typeof chunk.chunk !== "string") return;
+      pendingChunks.push(chunk);
       if (!renderScheduled) {
         renderScheduled = true;
-        requestAnimationFrame(renderPendingLines);
+        requestAnimationFrame(renderPendingChunks);
       }
     };
 
     source.addEventListener("log-error", (ev) => {
       if (logsSource !== source) return;
-      source.close();
-      logsSource = null;
       let message = "Não foi possível acompanhar os logs.";
       try {
         message = JSON.parse(ev.data).message || message;
       } catch (e) { /* usa a mensagem padrão */ }
       showStreamStatus(message);
+      source.close();
+      logsSource = null;
     });
 
     source.onerror = () => {
       if (logsSource === source) {
-        source.close();
-        logsSource = null;
         showStreamStatus(first
           ? "Não foi possível carregar os logs. Tente abrir novamente."
           : "Transmissão encerrada. Reabra os logs para reconectar.");
+        source.close();
+        logsSource = null;
       }
     };
   }
@@ -935,7 +955,7 @@ networks:
           ? '<span class="state-badge state-running">ativo</span>'
           : '<span class="state-badge state-other">inativo</span>';
         return "<tr>" +
-          "<td><strong>" + esc(j.name) + "</strong><br><span class=\"metric\">" + esc(j.command) + "</span></td>" +
+          "<td><strong>" + esc(j.name) + "</strong></td>" +
           '<td><span class="metric">' + esc(j.schedule) + "</span></td>" +
           '<td><span class="metric">' + esc(j.timeout_seconds) + "s</span></td>" +
           '<td><span class="metric">' + esc(next) + "</span></td>" +
