@@ -994,7 +994,7 @@ networks:
         $("#job-schedule").value = j.schedule;
         $("#job-command").value = j.command;
         $("#job-timeout").value = j.timeout_seconds;
-        $("#job-enabled").checked = j.enabled;
+        setJobEnabled(j.enabled);
       } catch (e) {
         toast(e.message, "error");
         return;
@@ -1004,9 +1004,16 @@ networks:
       $("#job-schedule").value = "";
       $("#job-command").value = "";
       $("#job-timeout").value = 60;
-      $("#job-enabled").checked = true;
+      setJobEnabled(true);
     }
     $("#job-modal").classList.remove("hidden");
+  }
+
+  function setJobEnabled(enabled) {
+    $("#job-enabled").checked = enabled;
+    const label = $("#job-enabled-label");
+    label.textContent = enabled ? "Ativo" : "Inativo";
+    label.className = "toggle-label " + (enabled ? "active" : "inactive");
   }
 
   function closeJobModal() {
@@ -1197,6 +1204,7 @@ networks:
   });
   $("#registry-form").addEventListener("submit", saveRegistry);
   $("#btn-new-job").addEventListener("click", () => openJobModal(null));
+  $("#job-enabled").addEventListener("change", (ev) => setJobEnabled(ev.target.checked));
   $("#job-form").addEventListener("submit", saveJob);
   $("#btn-cancel-job").addEventListener("click", closeJobModal);
   $("#btn-close-job").addEventListener("click", closeJobModal);

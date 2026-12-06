@@ -391,6 +391,13 @@
     <div class="modal-box">
       <header class="modal-header">
         <h2 id="job-modal-title">Novo agendamento</h2>
+        <div class="status-toggle" title="Ativa ou pausa este agendamento">
+          <span id="job-enabled-label" class="toggle-label active">Ativo</span>
+          <label class="switch" aria-label="Agendamento ativo">
+            <input type="checkbox" id="job-enabled" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
         <button class="btn btn-ghost" id="btn-close-job">✕</button>
       </header>
       <form id="job-form">
@@ -409,11 +416,6 @@
         <div class="field">
           <label for="job-timeout">Timeout (segundos)</label>
           <input type="number" id="job-timeout" min="1" step="1" value="60" required />
-        </div>
-        <div class="field">
-          <label class="checkbox-label">
-            <input type="checkbox" id="job-enabled" checked /> Ativo
-          </label>
         </div>
         <div class="row">
           <button type="submit" class="btn btn-primary">Salvar</button>
