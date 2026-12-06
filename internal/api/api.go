@@ -742,14 +742,75 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 	flusher.Flush()
 
 	ctx := r.Context()
-	enc := json.NewEncoder(w)
-	_ = docker.FollowLogs(ctx, id, tail, func(line string) {
-		// SSE: cada linha é um evento "log" com JSON {line}
-		_, _ = w.Write([]byte("data: "))
-		_ = enc.Encode(map[string]string{"line": line})
-		_, _ = w.Write([]byte("\n"))
+	writeEvent := func(event string, payload []byte) error {
+		if event != "" {
+			if _, err := w.Write([]byte("event: " + event + "\n")); err != nil {
+				return err
+			}
+		}
+		if _, err := w.Write([]byte("data: ")); err != nil {
+			return err
+		}
+		if _, err := w.Write(payload); err != nil {
+			return err
+		}
+		if _, err := w.Write([]byte("\n\n")); err != nil {
+			return err
+		}
 		flusher.Flush()
-	})
+		return nil
+	}
+
+	lines := make(chan string, 64)
+	followDone := make(chan error, 1)
+	go func() {
+		err := docker.FollowLogs(ctx, id, tail, func(line string) {
+			select {
+			case lines <- line:
+			case <-ctx.Done():
+			}
+		})
+		close(lines)
+		followDone <- err
+	}()
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				if err := <-followDone; err != nil && ctx.Err() == nil {
+					payload, marshalErr := json.Marshal(map[string]string{"message": err.Error()})
+					if marshalErr != nil {
+						payload = []byte(`{"message":"falha ao acompanhar logs"}`)
+					}
+					if err := writeEvent("log-error", payload); err != nil {
+						return
+					}
+				}
+				return
+			}
+			payload, err := json.Marshal(map[string]string{"line": line})
+			if err != nil {
+				payload = []byte(`{"message":"falha ao serializar linha de log"}`)
+				if writeErr := writeEvent("log-error", payload); writeErr != nil {
+					return
+				}
+				return
+			}
+			if err := writeEvent("", payload); err != nil {
+				return
+			}
+		case <-heartbeat.C:
+			if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (s *Server) restartContainer(w http.ResponseWriter, r *http.Request) {

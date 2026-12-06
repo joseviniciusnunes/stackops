@@ -790,34 +790,88 @@ networks:
 
     // streaming em tempo real via SSE (docker logs -f)
     const url = "/api/containers/" + encodeURIComponent(id) + "/logs?follow=1&tail=300";
-    logsSource = new EventSource(url);
+    const source = new EventSource(url);
+    logsSource = source;
     let first = true;
+    let pendingLines = [];
+    let renderScheduled = false;
 
-    logsSource.onmessage = (ev) => {
+    function renderPendingLines() {
+      renderScheduled = false;
+      if (logsSource !== source) {
+        pendingLines = [];
+        return;
+      }
+      if (pendingLines.length === 0) return;
       if (first) {
-        term.innerHTML = "";
+        term.replaceChildren();
         first = false;
       }
+      const fragment = document.createDocumentFragment();
+      pendingLines.forEach((line) => {
+        const div = document.createElement("div");
+        div.className = "t-stdout";
+        div.textContent = line;
+        fragment.appendChild(div);
+      });
+      pendingLines = [];
+      term.appendChild(fragment);
+      while (term.childElementCount > 1000) {
+        term.firstElementChild.remove();
+      }
+      if ($("#logs-autoscroll").checked) {
+        term.scrollTop = term.scrollHeight;
+      }
+    }
+
+    function showStreamStatus(message) {
+      renderPendingLines();
+      if (first) {
+        term.replaceChildren();
+        first = false;
+      }
+      const status = document.createElement("div");
+      status.className = "terminal-empty";
+      status.textContent = message;
+      term.appendChild(status);
+    }
+
+    source.onopen = () => {
+      if (logsSource === source && first) {
+        term.innerHTML = '<div class="terminal-empty">aguardando logs...</div>';
+      }
+    };
+
+    source.onmessage = (ev) => {
       let line = ev.data;
       try {
         line = JSON.parse(ev.data).line;
       } catch (e) { /* usa o texto cru */ }
-      const div = document.createElement("div");
-      div.className = "t-stdout";
-      div.textContent = line;
-      term.appendChild(div);
-      if ($("#logs-autoscroll").checked) {
-        term.scrollTop = term.scrollHeight;
+      pendingLines.push(line);
+      if (!renderScheduled) {
+        renderScheduled = true;
+        requestAnimationFrame(renderPendingLines);
       }
     };
 
-    logsSource.onerror = () => {
-      // EventSource reconecta sozinho; se o container parou, encerra
-      if (logsSource && logsSource.readyState === EventSource.CLOSED) {
-        if (first) {
-          term.innerHTML = '<div class="terminal-empty">sem logs</div>';
-        }
+    source.addEventListener("log-error", (ev) => {
+      if (logsSource !== source) return;
+      source.close();
+      logsSource = null;
+      let message = "Não foi possível acompanhar os logs.";
+      try {
+        message = JSON.parse(ev.data).message || message;
+      } catch (e) { /* usa a mensagem padrão */ }
+      showStreamStatus(message);
+    });
+
+    source.onerror = () => {
+      if (logsSource === source) {
+        source.close();
         logsSource = null;
+        showStreamStatus(first
+          ? "Não foi possível carregar os logs. Tente abrir novamente."
+          : "Transmissão encerrada. Reabra os logs para reconectar.");
       }
     };
   }

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,45 @@ func newTestScheduler(t *testing.T) *cron.Scheduler {
 		t.Fatalf("cron.New: %v", err)
 	}
 	return s
+}
+
+func TestContainerLogsSSESerializaSaidaDoDocker(t *testing.T) {
+	binDir := t.TempDir()
+	dockerPath := filepath.Join(binDir, "docker")
+	script := "#!/bin/sh\n" +
+		"i=0\n" +
+		"while [ \"$i\" -lt 20 ]; do\n" +
+		"  printf 'stdout-%s\\n' \"$i\"\n" +
+		"  printf 'stderr-%s\\n' \"$i\" >&2\n" +
+		"  i=$((i + 1))\n" +
+		"done\n"
+	if err := os.WriteFile(dockerPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("criar docker falso: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/containers/container-id/logs?follow=1", nil)
+	srv.streamContainerLogs(rec, req, "container-id", 40)
+
+	const expectedLines = 40
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status inesperado: %d body=%s", rec.Code, body)
+	}
+	if got := strings.Count(body, `data: {"line":`); got != expectedLines {
+		t.Fatalf("quantidade de eventos SSE incorreta: esperado %d, obteve %d: %s", expectedLines, got, body)
+	}
+	for i := 0; i < 20; i++ {
+		for _, prefix := range []string{"stdout", "stderr"} {
+			line := `data: {"line":"` + prefix + "-" + strconv.Itoa(i) + `"}`
+			if got := strings.Count(body, line); got != 1 {
+				t.Errorf("linha %s deveria aparecer uma vez, apareceu %d", line, got)
+			}
+		}
+	}
 }
 
 // loginAs cria um usuário e retorna um client autenticado com o cookie de sessão.
