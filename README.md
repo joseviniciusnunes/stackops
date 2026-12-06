@@ -4,7 +4,7 @@ Gerenciador de stacks Docker Compose com deploy em produção via Traefik. Aplic
 
 ## Funcionalidades
 
-- 📦 **Stacks**: crie e edite stacks Docker Compose em um editor YAML estilo VS Code (CodeMirror), com botão **Apply** que grava, valida (`docker compose config`) e sobe a stack (`docker compose up -d`), exibindo o terminal com os logs do comando em tempo real.
+- 📦 **Stacks**: crie e edite stacks Docker Compose em um editor YAML estilo VS Code (CodeMirror). **Salvar** grava e valida sem executar; **Apply** grava, valida (`docker compose config`) e sobe a stack (`docker compose up -d`). O editor também exibe o caminho interno do diretório da stack.
 - 🔑 **Tokens sem expiração**: gere tokens por stack para deploy remoto (pull + up) via header `x-api-key`. A rota `/api/deploy` é pública e protegida **exclusivamente** pelo token, que já identifica a stack — ideal para CI/CD.
 - 🛡️ **Allow list de IPs por path**: configure regras `allow`/`deny` ordenadas em **Configurações**. A primeira regra que corresponder ao IP e path vence; paths com regras negam IPs não listados e paths sem regras continuam liberados. Use `*` no final do path para aplicar por prefixo (ex.: `/api/deploy*`); sem `*`, a correspondência é exata. Suporta IPs e CIDRs IPv4/IPv6.
 - 🔒 **Login na própria aplicação**: sessões **JWT** (stateless, sobrevivem a reinícios do container) com cookie HttpOnly e senhas com bcrypt. No primeiro acesso, um token de configuração é exibido no terminal; cole-o na interface e cadastre a senha do usuário `admin`. O segredo JWT é configurado via variável `JWT_SECRET`.

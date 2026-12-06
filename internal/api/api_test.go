@@ -270,6 +270,9 @@ func TestCreateAndGetStack(t *testing.T) {
 	if got.Name != "app" || got.Content != composeValido {
 		t.Fatalf("stack retornada incorreta: %+v", got)
 	}
+	if got.Path != srv.Manager.StackPath("app") {
+		t.Fatalf("caminho da stack incorreto: esperado %q, obteve %q", srv.Manager.StackPath("app"), got.Path)
+	}
 }
 
 func TestRotasProtegidasExigemSessao(t *testing.T) {

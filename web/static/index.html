@@ -135,6 +135,7 @@
             <button class="btn hidden" id="btn-recreate"
               title="Força a recriação dos containers (down + up --force-recreate)">⟳ Recriar</button>
             <button class="btn btn-danger hidden" id="btn-down">■ Down</button>
+            <button class="btn" id="btn-save-stack">Salvar</button>
             <button class="btn btn-primary" id="btn-apply">✔ Apply</button>
           </div>
         </header>
@@ -142,6 +143,9 @@
           <label for="stack-name">Nome da stack</label>
           <input type="text" id="stack-name" placeholder="minha-app" autocomplete="off" />
         </div>
+        <p id="stack-path-info" class="hint hidden">
+          Diretório interno da stack: <code id="stack-path"></code>
+        </p>
         <div class="editor-wrap">
           <textarea id="editor"></textarea>
         </div>

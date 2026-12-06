@@ -342,16 +342,18 @@ type stackResponse struct {
 	Name       string `json:"name"`
 	Content    string `json:"content"`
 	EnvContent string `json:"env_content"`
+	Path       string `json:"path"`
 	Active     bool   `json:"active"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
 }
 
-func toStackResponse(st store.Stack) stackResponse {
+func toStackResponse(st store.Stack, path string) stackResponse {
 	return stackResponse{
 		Name:       st.Name,
 		Content:    st.Content,
 		EnvContent: st.EnvContent,
+		Path:       path,
 		Active:     st.Active,
 		CreatedAt:  st.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:  st.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
@@ -362,7 +364,7 @@ func (s *Server) listStacks(w http.ResponseWriter, r *http.Request) {
 	stacks := s.Store.ListStacks()
 	out := make([]stackResponse, 0, len(stacks))
 	for _, st := range stacks {
-		out = append(out, toStackResponse(st))
+		out = append(out, toStackResponse(st, s.Manager.StackPath(st.Name)))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -373,7 +375,7 @@ func (s *Server) getStack(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
 }
 
 // upsert grava o compose em disco, valida e persiste no banco.
@@ -411,7 +413,7 @@ func (s *Server) upsert(w http.ResponseWriter, r *http.Request, name string) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
 }
 
 func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
@@ -472,7 +474,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
 }
 
 func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
@@ -597,7 +599,7 @@ func (s *Server) setStackStatus(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
 }
 
 type logsResponse struct {

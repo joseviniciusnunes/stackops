@@ -52,7 +52,12 @@ func (m *Manager) SetDockerConfig(dir string) {
 
 // ComposePath retorna o caminho do arquivo compose de uma stack.
 func (m *Manager) ComposePath(name string) string {
-	return filepath.Join(m.stacksDir, name, "docker-compose.yml")
+	return filepath.Join(m.StackPath(name), "docker-compose.yml")
+}
+
+// StackPath retorna o diretório da stack.
+func (m *Manager) StackPath(name string) string {
+	return filepath.Join(m.stacksDir, name)
 }
 
 // WriteCompose grava o conteúdo do compose da stack em disco.
@@ -60,7 +65,7 @@ func (m *Manager) WriteCompose(name, content string) error {
 	if err := ValidateName(name); err != nil {
 		return err
 	}
-	dir := filepath.Join(m.stacksDir, name)
+	dir := m.StackPath(name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("criar diretório da stack: %w", err)
 	}
@@ -72,7 +77,7 @@ func (m *Manager) WriteCompose(name, content string) error {
 
 // EnvPath retorna o caminho do arquivo stack.env de uma stack.
 func (m *Manager) EnvPath(name string) string {
-	return filepath.Join(m.stacksDir, name, "stack.env")
+	return filepath.Join(m.StackPath(name), "stack.env")
 }
 
 // WriteEnv grava o arquivo stack.env na raiz da stack.
@@ -82,7 +87,7 @@ func (m *Manager) WriteEnv(name, content string) error {
 	if err := ValidateName(name); err != nil {
 		return err
 	}
-	dir := filepath.Join(m.stacksDir, name)
+	dir := m.StackPath(name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("criar diretório da stack: %w", err)
 	}

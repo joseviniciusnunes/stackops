@@ -40,6 +40,7 @@
   let editor = null;
   let envEditor = null;
   let currentStack = null; // nome da stack em edição (null = nova)
+  let stackActionInProgress = false;
   let pollTimer = null;
   let logOffset = 0;
   let preserveTerminalOnNextRoute = false;
@@ -432,6 +433,7 @@ networks:
     currentStack = name;
     if (!preserveTerminal) closeTerminalModal();
     $("#editor-title").textContent = name ? "Stack: " + name : "Nova Stack";
+    setStackPath("");
     $("#field-name").classList.toggle("hidden", !!name);
     $("#btn-down").classList.toggle("hidden", !name);
     $("#btn-rename").classList.toggle("hidden", !name);
@@ -442,6 +444,7 @@ networks:
         const s = await api("GET", "/api/stacks/" + encodeURIComponent(name));
         editor.setValue(s.content);
         envEditor.setValue(s.env_content || "");
+        setStackPath(s.path);
         setStatusToggle(s.active);
       } catch (e) {
         toast(e.message, "error");
@@ -455,25 +458,64 @@ networks:
     setTimeout(() => { editor.refresh(); envEditor.refresh(); }, 0);
   }
 
+  function setStackPath(path) {
+    $("#stack-path").textContent = path || "";
+    $("#stack-path-info").classList.toggle("hidden", !path);
+  }
+
+  async function saveStack() {
+    const name = currentStack || $("#stack-name").value.trim();
+    if (!name) {
+      toast("Informe o nome da stack", "error");
+      return;
+    }
+    if (stackActionInProgress) return;
+    stackActionInProgress = true;
+    $("#btn-save-stack").disabled = true;
+    $("#btn-apply").disabled = true;
+    try {
+      const request = {
+        name,
+        content: editor.getValue(),
+        env_content: envEditor.getValue(),
+      };
+      const saved = currentStack
+        ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), request)
+        : await api("POST", "/api/stacks", request);
+      currentStack = name;
+      setStackPath(saved.path);
+      const editHash = "#/edit/" + encodeURIComponent(name);
+      if (location.hash !== editHash) location.hash = editHash;
+      toast("Stack salva sem executar");
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      stackActionInProgress = false;
+      $("#btn-save-stack").disabled = false;
+      $("#btn-apply").disabled = false;
+    }
+  }
+
   async function applyStack() {
     const name = currentStack || $("#stack-name").value.trim();
     if (!name) {
       toast("Informe o nome da stack", "error");
       return;
     }
+    if (stackActionInProgress) return;
+    stackActionInProgress = true;
     const content = editor.getValue();
     const envContent = envEditor.getValue();
-    const btn = $("#btn-apply");
-    btn.disabled = true;
+    $("#btn-save-stack").disabled = true;
+    $("#btn-apply").disabled = true;
     openTerminalModal("Terminal — apply " + name);
     termLine("system", "$ apply " + name);
     try {
-      if (currentStack) {
-        await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent });
-      } else {
-        await api("POST", "/api/stacks", { name, content, env_content: envContent });
-      }
+      const saved = currentStack
+        ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent })
+        : await api("POST", "/api/stacks", { name, content, env_content: envContent });
       currentStack = name;
+      setStackPath(saved.path);
       const editHash = "#/edit/" + encodeURIComponent(name);
       if (location.hash !== editHash) {
         preserveTerminalOnNextRoute = true;
@@ -486,7 +528,9 @@ networks:
       termLine("stderr", "erro: " + e.message);
       toast(e.message, "error");
     } finally {
-      btn.disabled = false;
+      stackActionInProgress = false;
+      $("#btn-save-stack").disabled = false;
+      $("#btn-apply").disabled = false;
     }
   }
 
@@ -1095,6 +1139,7 @@ networks:
   // ---------- eventos ----------
   $("#btn-new-stack").addEventListener("click", () => (location.hash = "#/new"));
   $("#btn-back").addEventListener("click", () => (location.hash = "#/"));
+  $("#btn-save-stack").addEventListener("click", saveStack);
   $("#btn-apply").addEventListener("click", applyStack);
   $("#btn-down").addEventListener("click", downStack);
   $("#btn-recreate").addEventListener("click", recreateStack);
