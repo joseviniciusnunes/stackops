@@ -69,7 +69,12 @@ func TestMiddlewareConfiancaNoProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clientIP, ok := ClientIP(r)
+		if !ok {
+			t.Error("IP de origem deveria estar disponível no contexto")
+		}
+		r.Header.Set("X-Test-Client-IP", clientIP.String())
 		w.WriteHeader(http.StatusNoContent)
 	})
 	handler := middleware(next)

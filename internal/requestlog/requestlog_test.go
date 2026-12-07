@@ -58,6 +58,7 @@ func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer header-secret")
 	req.Header.Set("X-Api-Key", "api-key-secret")
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+	req.RemoteAddr = "203.0.113.10:4321"
 	res := httptest.NewRecorder()
 	New(logger, secret, st)(mux).ServeHTTP(res, req)
 
@@ -85,6 +86,9 @@ func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
 	}
 	if got.Request.Headers["host"] != "example.com" {
 		t.Fatalf("host não foi registrado: %+v", got.Request.Headers)
+	}
+	if got.Request.SourceIP != "203.0.113.10" {
+		t.Fatalf("IP de origem não foi registrado: %+v", got.Request)
 	}
 	for _, name := range []string{"authorization", "x-api-key", "cookie"} {
 		if got.Request.Headers[name] != "[REDACTED]" {

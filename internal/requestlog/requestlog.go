@@ -11,23 +11,26 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joseviniciusnunes/stackops/internal/auth"
+	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 )
 
 const maxCapturedBody = 64 * 1024
 
 type requestRecord struct {
-	Headers map[string]string `json:"headers"`
-	Method  string            `json:"method"`
-	URL     string            `json:"url"`
-	URLPath string            `json:"urlPath"`
-	Body    any               `json:"body"`
+	Headers  map[string]string `json:"headers"`
+	Method   string            `json:"method"`
+	URL      string            `json:"url"`
+	URLPath  string            `json:"urlPath"`
+	SourceIP string            `json:"sourceIp"`
+	Body     any               `json:"body"`
 }
 
 type responseRecord struct {
@@ -88,11 +91,12 @@ func writeRecord(logger *log.Logger, jwtSecret []byte, st *store.Store, r *http.
 
 	record := logRecord{
 		Request: requestRecord{
-			Headers: requestHeaders(r),
-			Method:  r.Method,
-			URL:     safeURL(r.URL),
-			URLPath: requestPattern(r),
-			Body:    summarizeBody(requestBody, r.Header.Get("Content-Type")),
+			Headers:  requestHeaders(r),
+			Method:   r.Method,
+			URL:      safeURL(r.URL),
+			URLPath:  requestPattern(r),
+			SourceIP: sourceIP(r),
+			Body:     summarizeBody(requestBody, r.Header.Get("Content-Type")),
 		},
 		Response: responseRecord{
 			Status: response.status,
@@ -129,6 +133,25 @@ func requestHeaders(r *http.Request) map[string]string {
 		headers["transfer-encoding"] = strings.Join(r.TransferEncoding, ", ")
 	}
 	return headers
+}
+
+func sourceIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if addr, ok := ipfilter.ClientIP(r); ok {
+		return addr.String()
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	host = strings.Trim(host, "[]")
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return ""
+	}
+	return addr.Unmap().String()
 }
 
 func requestPattern(r *http.Request) string {

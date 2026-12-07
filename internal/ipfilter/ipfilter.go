@@ -2,6 +2,7 @@
 package ipfilter
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"path"
 	"strings"
 )
+
+type clientIPContextKey struct{}
 
 // Rule é uma regra de acesso por path e endereço IP/CIDR.
 type Rule struct {
@@ -112,6 +115,9 @@ func New(rules func() []Rule, trustedProxies string) (func(http.Handler) http.Ha
 			if clientIP.IsValid() && isTrusted(clientIP) {
 				clientIP = forwardedIP(r.Header.Get("X-Forwarded-For"), clientIP, isTrusted)
 			}
+			if clientIP.IsValid() {
+				*r = *r.WithContext(context.WithValue(r.Context(), clientIPContextKey{}, clientIP))
+			}
 			if !Allows(rules(), r.URL.Path, clientIP) {
 				http.Error(w, "acesso negado", http.StatusForbidden)
 				return
@@ -119,6 +125,15 @@ func New(rules func() []Rule, trustedProxies string) (func(http.Handler) http.Ha
 			next.ServeHTTP(w, r)
 		})
 	}, nil
+}
+
+// ClientIP retorna o IP de origem resolvido pelo filtro de acesso.
+func ClientIP(r *http.Request) (netip.Addr, bool) {
+	if r == nil {
+		return netip.Addr{}, false
+	}
+	clientIP, ok := r.Context().Value(clientIPContextKey{}).(netip.Addr)
+	return clientIP, ok && clientIP.IsValid()
 }
 
 func remoteIP(remoteAddr string) netip.Addr {
