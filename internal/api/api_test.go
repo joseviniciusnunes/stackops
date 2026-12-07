@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -554,18 +555,18 @@ func TestDeployIdentificaStackPeloToken(t *testing.T) {
 		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
 	}
 
-	// a última linha do stream identifica a stack correta
-	var last deployLine
-	dec := json.NewDecoder(res.Body)
-	for dec.More() {
-		var l deployLine
-		if err := dec.Decode(&l); err != nil {
-			t.Fatalf("decodificar stream: %v", err)
-		}
-		last = l
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("Content-Type deveria ser texto puro, obteve %q", ct)
 	}
-	if !last.Done || !last.Success {
-		t.Fatalf("deploy deveria concluir com sucesso: %+v", last)
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("ler stream: %v", err)
+	}
+	if strings.TrimSpace(string(body)) == "" {
+		t.Fatal("stream deveria conter o output do terminal")
+	}
+	if strings.HasPrefix(strings.TrimSpace(string(body)), "{") {
+		t.Fatalf("stream deveria conter texto puro, obteve JSON: %s", body)
 	}
 
 	// limpeza: derruba os containers criados pelo deploy real
@@ -819,7 +820,7 @@ func TestUpdateStackInativaApenasPull(t *testing.T) {
 	}
 
 	// deploy via token em stack inativa: deve executar apenas pull,
-	// com streaming NDJSON (uma linha JSON por linha de terminal + linha final done=true)
+	// transmitindo o output do terminal como texto puro.
 	req, _ := http.NewRequest("POST", ts.URL+"/api/deploy", nil)
 	req.Header.Set("x-api-key", raw)
 	res, err := http.DefaultClient.Do(req)
@@ -830,37 +831,23 @@ func TestUpdateStackInativaApenasPull(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
 	}
-	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "x-ndjson") {
-		t.Fatalf("Content-Type deveria ser NDJSON, obteve %q", ct)
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("Content-Type deveria ser texto puro, obteve %q", ct)
 	}
 
-	var lines []deployLine
-	dec := json.NewDecoder(res.Body)
-	for dec.More() {
-		var l deployLine
-		if err := dec.Decode(&l); err != nil {
-			t.Fatalf("decodificar stream: %v", err)
-		}
-		lines = append(lines, l)
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("ler stream: %v", err)
 	}
-	if len(lines) < 2 {
-		t.Fatalf("stream deveria ter logs + linha final, obteve %d linhas", len(lines))
+	output := strings.TrimSpace(string(body))
+	if output == "" {
+		t.Fatal("stream deveria conter output do terminal")
 	}
-
-	last := lines[len(lines)-1]
-	if !last.Done {
-		t.Fatal("última linha do stream deveria ter done=true")
+	if strings.HasPrefix(output, "{") {
+		t.Fatalf("stream deveria conter texto puro, obteve JSON: %s", output)
 	}
-	if last.Op != string(stack.OpPullOnly) {
-		t.Fatalf("stack inativa deveria executar %q, obteve %q", stack.OpPullOnly, last.Op)
-	}
-	if !last.Success || last.ExitCode == nil || *last.ExitCode != 0 {
-		t.Fatalf("deploy deveria ter sucesso: %+v", last)
-	}
-
-	// as linhas anteriores devem ser logs do terminal
-	if lines[0].Line == "" {
-		t.Fatal("linhas do stream devem conter o output do terminal")
+	if !strings.Contains(strings.ToLower(output), "pull") {
+		t.Fatalf("deploy de stack inativa deveria exibir o output do pull: %s", output)
 	}
 }
 

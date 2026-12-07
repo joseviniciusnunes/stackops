@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -1090,38 +1091,9 @@ func validateJob(req jobRequest) error {
 
 // --- update via x-api-key ---
 
-// deployResult é a linha final do stream de deploy (campo done=true).
-type deployResult struct {
-	Done     bool   `json:"done"`
-	Op       string `json:"op"`
-	ExitCode int    `json:"exit_code"`
-	Success  bool   `json:"success"`
-	Error    string `json:"error,omitempty"`
-}
-
-// deployLine é uma linha do stream NDJSON: ou uma linha de log do terminal
-// (campo line preenchido) ou o resultado final (campo done=true).
-type deployLine struct {
-	Time     *time.Time `json:"time,omitempty"`
-	Stream   string     `json:"stream,omitempty"`
-	Line     string     `json:"line,omitempty"`
-	Done     bool       `json:"done,omitempty"`
-	Op       string     `json:"op,omitempty"`
-	ExitCode *int       `json:"exit_code,omitempty"`
-	Success  bool       `json:"success,omitempty"`
-	Error    string     `json:"error,omitempty"`
-}
-
-// deployByToken executa o deploy e faz streaming do terminal em NDJSON
-// (um JSON por linha), para que pipelines (ex.: GitHub Actions) exibam
-// o progresso em tempo real. A última linha tem done=true com o exit code.
-// A stack é identificada pelo próprio token (x-api-key).
-//
-// Formato:
-//
-//	{"time":"...","stream":"system","line":"$ docker compose ... pull"}
-//	{"time":"...","stream":"stderr","line":"Image nginx:alpine Pulled"}
-//	{"done":true,"op":"update","exit_code":0,"success":true}
+// deployByToken executa o deploy e transmite cada linha do terminal como texto
+// simples, para que pipelines exibam o progresso em tempo real. A stack é
+// identificada pelo próprio token (x-api-key).
 func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.Header.Get("x-api-key")
 	name, ok := auth.ResolveStack(s.Store, apiKey)
@@ -1150,18 +1122,18 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no") // desabilita buffer em proxies (nginx/traefik)
 	w.WriteHeader(http.StatusOK)
 
-	enc := json.NewEncoder(w)
 	offset := 0
 	for {
 		logs, next := run.Logs(offset)
 		for _, l := range logs {
-			t := l.Time
-			_ = enc.Encode(deployLine{Time: &t, Stream: l.Stream, Line: l.Line})
+			if _, err := fmt.Fprintln(w, l.Line); err != nil {
+				return
+			}
 		}
 		if len(logs) > 0 {
 			flusher.Flush()
@@ -1170,14 +1142,6 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 
 		status := run.Status()
 		if !status.Running {
-			code := status.ExitCode
-			_ = enc.Encode(deployLine{
-				Done:     true,
-				Op:       string(status.Op),
-				ExitCode: &code,
-				Success:  status.ExitCode == 0,
-				Error:    status.Err,
-			})
 			flusher.Flush()
 			return
 		}
