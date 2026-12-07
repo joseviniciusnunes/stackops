@@ -4,6 +4,8 @@ import { $, esc, toast } from "./utils.js";
 import { api } from "./api.js";
 import { showView } from "./router.js";
 import { initEnv, syncEnvFromFile, setEnvMode } from "./env.js";
+import { initIconPicker, getSelectedIcon, setSelectedIcon } from "./iconPicker.js";
+import { ICONS } from "./icons.js";
 
 const TEMPLATE = `services:
   app:
@@ -77,9 +79,12 @@ function renderStackList(stacks) {
           const badge = running
             ? '<span class="stack-status-badge running">running</span>'
             : '<span class="stack-status-badge stopped">stopped</span>';
+          const icon = ICONS[s.icon] || ICONS.docker;
+          const iconHtml = `<span class="stack-row-icon" title="${esc(icon.label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${esc(icon.color)}" d="${esc(icon.path)}"/></svg></span>`;
           return `
           <div class="stack-row" data-name="${esc(s.name)}">
-            <span class="stack-row-name">📦 ${esc(s.name)}</span>
+            ${iconHtml}
+            <span class="stack-row-name">${esc(s.name)}</span>
             ${badge}
             <span class="stack-row-updated">updated ${esc(new Date(s.updated_at).toLocaleString("en-US"))}</span>
             <span class="stack-row-actions">
@@ -132,6 +137,7 @@ function ensureEditor() {
     placeholder: "MY_VAR=value\nOTHER_VAR=other-value",
   });
   initEnv(() => state.envEditor);
+  initIconPicker();
   initFindReplace();
 }
 
@@ -265,6 +271,7 @@ export async function showEditor(name, preserveTerminal = false) {
       state.editor.setValue(s.content);
       state.envEditor.setValue(s.env_content || "");
       $("#stack-category").value = s.category || "";
+      setSelectedIcon(s.icon);
       setStackPath(s.path);
       setStatusToggle(s.active);
     } catch (e) {
@@ -274,6 +281,7 @@ export async function showEditor(name, preserveTerminal = false) {
   } else {
     $("#stack-name").value = "";
     $("#stack-category").value = "";
+    setSelectedIcon("");
     state.editor.setValue(TEMPLATE);
     state.envEditor.setValue("");
   }
@@ -320,6 +328,7 @@ export async function saveStack() {
       content,
       env_content: state.envEditor.getValue(),
       category: $("#stack-category").value.trim(),
+      icon: getSelectedIcon(),
     };
     const saved = state.currentStack
       ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), request)
@@ -355,8 +364,8 @@ export async function applyStack() {
   termLine("system", "$ apply " + name);
   try {
     const saved = state.currentStack
-      ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent, category: $("#stack-category").value.trim() })
-      : await api("POST", "/api/stacks", { name, content, env_content: envContent, category: $("#stack-category").value.trim() });
+      ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent, category: $("#stack-category").value.trim(), icon: getSelectedIcon() })
+      : await api("POST", "/api/stacks", { name, content, env_content: envContent, category: $("#stack-category").value.trim(), icon: getSelectedIcon() });
     state.currentStack = name;
     setStackPath(saved.path);
     const editHash = "#/edit/" + encodeURIComponent(name);

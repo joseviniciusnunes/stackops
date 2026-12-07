@@ -159,6 +159,20 @@
           <label for="stack-category">Category</label>
           <input type="text" id="stack-category" placeholder="web, api, banco..." autocomplete="off" />
         </div>
+        <div class="field">
+          <label>Icon</label>
+          <div class="icon-picker">
+            <button type="button" class="icon-picker-trigger" id="icon-picker-trigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="icon-picker-preview" id="icon-picker-preview"></span>
+              <span id="icon-picker-label">No icon</span>
+              <span class="icon-picker-caret">▾</span>
+            </button>
+            <div class="icon-picker-popover hidden" id="icon-picker-popover">
+              <input type="text" id="icon-picker-search" placeholder="Search icon..." autocomplete="off" />
+              <div class="icon-picker-grid" id="icon-picker-grid"></div>
+            </div>
+          </div>
+        </div>
         <p id="stack-path-info" class="hint hidden">
           Internal stack directory: <code id="stack-path"></code>
         </p>

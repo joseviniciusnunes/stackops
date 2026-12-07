@@ -22,6 +22,8 @@ type Stack struct {
 	EnvContent string `yaml:"env_content,omitempty"`
 	// Category agrupa stacks na listagem (ex.: "web", "api", "banco").
 	Category string `yaml:"category,omitempty"`
+	// Icon é o slug do ícone de tecnologia escolhido para a stack (ex.: "nginx").
+	Icon string `yaml:"icon,omitempty"`
 	// Active controla se a stack pode subir containers.
 	// Inativa: deploys podem atualizar a imagem (pull), mas não sobem a stack.
 	Active    bool      `yaml:"active"`
@@ -132,6 +134,7 @@ func (s *Store) UpsertStack(st Stack) (Stack, error) {
 			s.db.Stacks[i].Content = st.Content
 			s.db.Stacks[i].EnvContent = st.EnvContent
 			s.db.Stacks[i].Category = st.Category
+			s.db.Stacks[i].Icon = st.Icon
 			s.db.Stacks[i].UpdatedAt = now
 			out := s.db.Stacks[i]
 			return out, s.saveLocked()

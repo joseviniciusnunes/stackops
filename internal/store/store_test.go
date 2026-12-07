@@ -71,6 +71,29 @@ func TestStackCategoriaPersiste(t *testing.T) {
 	}
 }
 
+func TestStackIconPersiste(t *testing.T) {
+	s := openTemp(t)
+
+	st, err := s.UpsertStack(Stack{Name: "app", Content: "v1", Icon: "nginx"})
+	if err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if st.Icon != "nginx" {
+		t.Fatalf("ícone inesperado: %q", st.Icon)
+	}
+
+	// atualização preserva o ícone informado
+	st, _ = s.UpsertStack(Stack{Name: "app", Content: "v2", Icon: "postgresql"})
+	if st.Icon != "postgresql" {
+		t.Fatalf("ícone não atualizado: %q", st.Icon)
+	}
+
+	got, _ := s.GetStack("app")
+	if got.Icon != "postgresql" {
+		t.Fatalf("ícone não persistiu: %q", got.Icon)
+	}
+}
+
 func TestGetStackNotFound(t *testing.T) {
 	s := openTemp(t)
 	if _, err := s.GetStack("inexistente"); err != ErrNotFound {

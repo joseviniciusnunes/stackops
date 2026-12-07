@@ -347,6 +347,7 @@ type stackRequest struct {
 	Content    string `json:"content"`
 	EnvContent string `json:"env_content"`
 	Category   string `json:"category"`
+	Icon       string `json:"icon"`
 }
 
 type stackResponse struct {
@@ -354,6 +355,7 @@ type stackResponse struct {
 	Content    string `json:"content"`
 	EnvContent string `json:"env_content"`
 	Category   string `json:"category"`
+	Icon       string `json:"icon"`
 	Path       string `json:"path"`
 	Active     bool   `json:"active"`
 	Running    bool   `json:"running"`
@@ -367,6 +369,7 @@ func toStackResponse(st store.Stack, path string, running bool) stackResponse {
 		Content:    st.Content,
 		EnvContent: st.EnvContent,
 		Category:   st.Category,
+		Icon:       st.Icon,
 		Path:       path,
 		Active:     st.Active,
 		Running:    running,
@@ -432,7 +435,7 @@ func (s *Server) upsert(w http.ResponseWriter, r *http.Request, name string) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	st, err := s.Store.UpsertStack(store.Stack{Name: name, Content: req.Content, EnvContent: req.EnvContent, Category: strings.TrimSpace(req.Category)})
+	st, err := s.Store.UpsertStack(store.Stack{Name: name, Content: req.Content, EnvContent: req.EnvContent, Category: strings.TrimSpace(req.Category), Icon: strings.TrimSpace(req.Icon)})
 	if err != nil {
 		storeErr(w, err)
 		return
