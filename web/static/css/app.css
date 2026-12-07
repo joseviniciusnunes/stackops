@@ -314,6 +314,12 @@ body {
     color: #565f70;
     margin-right: 8px;
 }
+/* timestamp do docker logs (RFC3339) destacado do restante da linha */
+.terminal .t-ts {
+    color: #7d8590;
+    margin-right: 8px;
+    user-select: none;
+}
 
 /* Tokens */
 .hint {

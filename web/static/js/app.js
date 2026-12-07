@@ -858,6 +858,52 @@ networks:
     let pendingChunks = [];
     let renderScheduled = false;
     const currentLines = { stdout: null, stderr: null };
+    // estado do início de cada linha em construção: o timestamp do docker
+    // pode chegar fatiado entre chunks, então acumulamos até reconhecê-lo
+    const lineState = { stdout: null, stderr: null };
+    const tsPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s/;
+    const tsMaxLen = 32;
+
+    function appendToLine(output, line, text) {
+      let state = lineState[output];
+      if (!state) {
+        state = { pending: "", done: false };
+        lineState[output] = state;
+      }
+      if (state.done) {
+        line.appendChild(document.createTextNode(text));
+        return;
+      }
+      state.pending += text;
+      const match = tsPattern.exec(state.pending);
+      if (match) {
+        const span = document.createElement("span");
+        span.className = "t-ts";
+        span.textContent = match[1];
+        line.appendChild(span);
+        const rest = state.pending.slice(match[0].length);
+        if (rest) line.appendChild(document.createTextNode(rest));
+        state.pending = "";
+        state.done = true;
+        return;
+      }
+      // ainda pode ser um timestamp incompleto; se já passou do tamanho
+      // máximo possível, não é timestamp e liberamos o texto
+      if (state.pending.length > tsMaxLen) {
+        line.appendChild(document.createTextNode(state.pending));
+        state.pending = "";
+        state.done = true;
+      }
+    }
+
+    function flushPending(output, line) {
+      const state = lineState[output];
+      if (state && !state.done && state.pending) {
+        line.appendChild(document.createTextNode(state.pending));
+        state.pending = "";
+        state.done = true;
+      }
+    }
 
     function renderPendingChunks() {
       renderScheduled = false;
@@ -882,11 +928,16 @@ networks:
             line.className = "t-" + output;
             fragment.appendChild(line);
             currentLines[output] = line;
+            lineState[output] = null;
           }
           if (line && part.length > 0) {
-            line.appendChild(document.createTextNode(part));
+            appendToLine(output, line, part);
           }
-          if (endsLine) currentLines[output] = null;
+          if (endsLine) {
+            if (line) flushPending(output, line);
+            currentLines[output] = null;
+            lineState[output] = null;
+          }
         });
       });
       pendingChunks = [];
