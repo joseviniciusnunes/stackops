@@ -7,8 +7,10 @@ let selected = "docker"; // slug do ícone selecionado (padrão: docker)
 // Renderiza o conteúdo SVG de um ícone: um path simples (path) ou vários
 // paths com fill/stroke próprios (paths), como o mascote do Go.
 function iconSvg(icon) {
+  const viewBox = icon.viewBox || "0 0 24 24";
+  let inner;
   if (icon.paths) {
-    return icon.paths
+    inner = icon.paths
       .map((p) => {
         const attrs = [];
         if (p.fill) attrs.push(`fill="${esc(p.fill)}"`);
@@ -18,8 +20,10 @@ function iconSvg(icon) {
         return `<path ${attrs.join(" ")}/>`;
       })
       .join("");
+  } else {
+    inner = `<path fill="${esc(icon.color)}" d="${esc(icon.path)}"/>`;
   }
-  return `<path fill="${esc(icon.color)}" d="${esc(icon.path)}"/>`;
+  return `<svg viewBox="${esc(viewBox)}" aria-hidden="true">${inner}</svg>`;
 }
 
 export function initIconPicker() {
@@ -42,7 +46,7 @@ export function initIconPicker() {
       .map(
         ([slug, icon]) => `
         <button type="button" class="icon-option${slug === selected ? " selected" : ""}" data-slug="${esc(slug)}" title="${esc(icon.label)}">
-          <svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>
+          ${iconSvg(icon)}
         </button>`
       )
       .join("");
@@ -60,7 +64,7 @@ export function initIconPicker() {
     const preview = $("#icon-picker-preview");
     const label = $("#icon-picker-label");
     if (icon) {
-      preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>`;
+      preview.innerHTML = iconSvg(icon);
       label.textContent = icon.label;
     } else {
       preview.innerHTML = "";
@@ -111,7 +115,7 @@ export function setSelectedIcon(slug) {
   const preview = $("#icon-picker-preview");
   const label = $("#icon-picker-label");
   if (icon) {
-    preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>`;
+    preview.innerHTML = iconSvg(icon);
     label.textContent = icon.label;
   } else {
     preview.innerHTML = "";

@@ -61,8 +61,10 @@ export async function loadStacks() {
 // Renderiza o conteúdo SVG de um ícone: um path simples (path) ou vários
 // paths com fill/stroke próprios (paths), como o mascote do Go.
 function iconSvg(icon) {
+  const viewBox = icon.viewBox || "0 0 24 24";
+  let inner;
   if (icon.paths) {
-    return icon.paths
+    inner = icon.paths
       .map((p) => {
         const attrs = [];
         if (p.fill) attrs.push(`fill="${esc(p.fill)}"`);
@@ -72,8 +74,10 @@ function iconSvg(icon) {
         return `<path ${attrs.join(" ")}/>`;
       })
       .join("");
+  } else {
+    inner = `<path fill="${esc(icon.color)}" d="${esc(icon.path)}"/>`;
   }
-  return `<path fill="${esc(icon.color)}" d="${esc(icon.path)}"/>`;
+  return `<svg viewBox="${esc(viewBox)}" aria-hidden="true">${inner}</svg>`;
 }
 
 // Lista vertical agrupada por categoria. Stacks sem categoria ficam em
@@ -98,7 +102,7 @@ function renderStackList(stacks) {
             ? '<span class="stack-status-badge running">running</span>'
             : '<span class="stack-status-badge stopped">stopped</span>';
           const icon = ICONS[s.icon] || ICONS.docker;
-          const iconHtml = `<span class="stack-row-icon" title="${esc(icon.label)}"><svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg></span>`;
+          const iconHtml = `<span class="stack-row-icon" title="${esc(icon.label)}">${iconSvg(icon)}</span>`;
           return `
           <div class="stack-row" data-name="${esc(s.name)}">
             ${iconHtml}
