@@ -346,25 +346,30 @@ type stackRequest struct {
 	Name       string `json:"name"`
 	Content    string `json:"content"`
 	EnvContent string `json:"env_content"`
+	Category   string `json:"category"`
 }
 
 type stackResponse struct {
 	Name       string `json:"name"`
 	Content    string `json:"content"`
 	EnvContent string `json:"env_content"`
+	Category   string `json:"category"`
 	Path       string `json:"path"`
 	Active     bool   `json:"active"`
+	Running    bool   `json:"running"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
 }
 
-func toStackResponse(st store.Stack, path string) stackResponse {
+func toStackResponse(st store.Stack, path string, running bool) stackResponse {
 	return stackResponse{
 		Name:       st.Name,
 		Content:    st.Content,
 		EnvContent: st.EnvContent,
+		Category:   st.Category,
 		Path:       path,
 		Active:     st.Active,
+		Running:    running,
 		CreatedAt:  st.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:  st.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
@@ -372,9 +377,14 @@ func toStackResponse(st store.Stack, path string) stackResponse {
 
 func (s *Server) listStacks(w http.ResponseWriter, r *http.Request) {
 	stacks := s.Store.ListStacks()
+	running, err := docker.RunningProjects()
+	if err != nil {
+		// sem acesso ao daemon, a listagem continua sem o estado de execução
+		running = map[string]bool{}
+	}
 	out := make([]stackResponse, 0, len(stacks))
 	for _, st := range stacks {
-		out = append(out, toStackResponse(st, s.Manager.StackPath(st.Name)))
+		out = append(out, toStackResponse(st, s.Manager.StackPath(st.Name), running[st.Name]))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -385,7 +395,11 @@ func (s *Server) getStack(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
+	running, err := s.Manager.IsRunning(st.Name)
+	if err != nil {
+		running = false
+	}
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name), running))
 }
 
 // upsert grava o compose em disco, valida e persiste no banco.
@@ -418,12 +432,12 @@ func (s *Server) upsert(w http.ResponseWriter, r *http.Request, name string) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	st, err := s.Store.UpsertStack(store.Stack{Name: name, Content: req.Content, EnvContent: req.EnvContent})
+	st, err := s.Store.UpsertStack(store.Stack{Name: name, Content: req.Content, EnvContent: req.EnvContent, Category: strings.TrimSpace(req.Category)})
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name), false))
 }
 
 func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
@@ -484,7 +498,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name), false))
 }
 
 func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
@@ -609,7 +623,7 @@ func (s *Server) setStackStatus(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name)))
+	writeJSON(w, http.StatusOK, toStackResponse(st, s.Manager.StackPath(st.Name), false))
 }
 
 type logsResponse struct {

@@ -125,7 +125,7 @@
           <h1>Stacks</h1>
           <button class="btn btn-primary" id="btn-new-stack">+ New Stack</button>
         </header>
-        <div id="stacks-list" class="cards"></div>
+        <div id="stacks-list"></div>
         <p id="stacks-empty" class="empty hidden">No stacks created yet.</p>
       </section>
 
@@ -154,6 +154,10 @@
         <div class="field" id="field-name">
           <label for="stack-name">Stack name</label>
           <input type="text" id="stack-name" placeholder="my-app" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="stack-category">Category</label>
+          <input type="text" id="stack-category" placeholder="web, api, banco..." autocomplete="off" />
         </div>
         <p id="stack-path-info" class="hint hidden">
           Internal stack directory: <code id="stack-path"></code>

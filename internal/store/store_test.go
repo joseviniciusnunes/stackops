@@ -48,6 +48,29 @@ func TestUpsertAndGetStack(t *testing.T) {
 	}
 }
 
+func TestStackCategoriaPersiste(t *testing.T) {
+	s := openTemp(t)
+
+	st, err := s.UpsertStack(Stack{Name: "app", Content: "v1", Category: "web"})
+	if err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if st.Category != "web" {
+		t.Fatalf("categoria inesperada: %q", st.Category)
+	}
+
+	// atualização preserva a categoria informada
+	st, _ = s.UpsertStack(Stack{Name: "app", Content: "v2", Category: "api"})
+	if st.Category != "api" {
+		t.Fatalf("categoria não atualizada: %q", st.Category)
+	}
+
+	got, _ := s.GetStack("app")
+	if got.Category != "api" {
+		t.Fatalf("categoria não persistiu: %q", got.Category)
+	}
+}
+
 func TestGetStackNotFound(t *testing.T) {
 	s := openTemp(t)
 	if _, err := s.GetStack("inexistente"); err != ErrNotFound {

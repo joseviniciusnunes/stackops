@@ -20,6 +20,8 @@ type Stack struct {
 	Content string `yaml:"content"`
 	// EnvContent é o conteúdo do arquivo stack.env gravado na raiz da stack.
 	EnvContent string `yaml:"env_content,omitempty"`
+	// Category agrupa stacks na listagem (ex.: "web", "api", "banco").
+	Category string `yaml:"category,omitempty"`
 	// Active controla se a stack pode subir containers.
 	// Inativa: deploys podem atualizar a imagem (pull), mas não sobem a stack.
 	Active    bool      `yaml:"active"`
@@ -129,6 +131,7 @@ func (s *Store) UpsertStack(st Stack) (Stack, error) {
 		if s.db.Stacks[i].Name == st.Name {
 			s.db.Stacks[i].Content = st.Content
 			s.db.Stacks[i].EnvContent = st.EnvContent
+			s.db.Stacks[i].Category = st.Category
 			s.db.Stacks[i].UpdatedAt = now
 			out := s.db.Stacks[i]
 			return out, s.saveLocked()

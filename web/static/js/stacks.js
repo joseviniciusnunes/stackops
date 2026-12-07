@@ -38,22 +38,10 @@ export async function loadStacks() {
   try {
     const stacks = await api("GET", "/api/stacks");
     $("#stacks-empty").classList.toggle("hidden", stacks.length > 0);
-    list.innerHTML = stacks
-      .map(
-        (s) => `
-        <div class="card" data-name="${esc(s.name)}">
-          <h3>📦 ${esc(s.name)}<span class="stack-status-badge ${s.active ? "active" : "inactive"}">${s.active ? "active" : "inactive"}</span></h3>
-          <p>updated ${esc(new Date(s.updated_at).toLocaleString("en-US"))}</p>
-          <div class="card-actions">
-            <button class="btn btn-sm" data-action="edit">Edit</button>
-            <button class="btn btn-sm btn-danger" data-action="delete">Delete</button>
-          </div>
-        </div>`
-      )
-      .join("");
-    list.querySelectorAll(".card").forEach((card) => {
-      const name = card.getAttribute("data-name");
-      card.addEventListener("click", (ev) => {
+    list.innerHTML = renderStackList(stacks);
+    list.querySelectorAll(".stack-row").forEach((row) => {
+      const name = row.getAttribute("data-name");
+      row.addEventListener("click", (ev) => {
         const action = ev.target.getAttribute("data-action");
         if (action === "delete") {
           ev.stopPropagation();
@@ -66,6 +54,48 @@ export async function loadStacks() {
   } catch (e) {
     toast(e.message, "error");
   }
+}
+
+// Lista vertical agrupada por categoria. Stacks sem categoria ficam em
+// "Uncategorized". Cada linha mostra o estado de execução (running/stopped).
+function renderStackList(stacks) {
+  const groups = new Map();
+  for (const s of stacks) {
+    const key = (s.category || "").trim() || "Uncategorized";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  const categories = [...groups.keys()].sort((a, b) =>
+    a === "Uncategorized" ? 1 : b === "Uncategorized" ? -1 : a.localeCompare(b)
+  );
+
+  return categories
+    .map((cat) => {
+      const rows = groups.get(cat)
+        .map((s) => {
+          const running = s.running === true;
+          const badge = running
+            ? '<span class="stack-status-badge running">running</span>'
+            : '<span class="stack-status-badge stopped">stopped</span>';
+          return `
+          <div class="stack-row" data-name="${esc(s.name)}">
+            <span class="stack-row-name">📦 ${esc(s.name)}</span>
+            ${badge}
+            <span class="stack-row-updated">updated ${esc(new Date(s.updated_at).toLocaleString("en-US"))}</span>
+            <span class="stack-row-actions">
+              <button class="btn btn-sm" data-action="edit">Edit</button>
+              <button class="btn btn-sm btn-danger" data-action="delete">Delete</button>
+            </span>
+          </div>`;
+        })
+        .join("");
+      return `
+        <div class="stack-group">
+          <h2 class="stack-group-title">${esc(cat)}</h2>
+          <div class="stack-group-list">${rows}</div>
+        </div>`;
+    })
+    .join("");
 }
 
 export async function deleteStack(name) {
@@ -234,6 +264,7 @@ export async function showEditor(name, preserveTerminal = false) {
       const s = await api("GET", "/api/stacks/" + encodeURIComponent(name));
       state.editor.setValue(s.content);
       state.envEditor.setValue(s.env_content || "");
+      $("#stack-category").value = s.category || "";
       setStackPath(s.path);
       setStatusToggle(s.active);
     } catch (e) {
@@ -242,6 +273,7 @@ export async function showEditor(name, preserveTerminal = false) {
     }
   } else {
     $("#stack-name").value = "";
+    $("#stack-category").value = "";
     state.editor.setValue(TEMPLATE);
     state.envEditor.setValue("");
   }
@@ -287,6 +319,7 @@ export async function saveStack() {
       name,
       content,
       env_content: state.envEditor.getValue(),
+      category: $("#stack-category").value.trim(),
     };
     const saved = state.currentStack
       ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), request)
@@ -322,8 +355,8 @@ export async function applyStack() {
   termLine("system", "$ apply " + name);
   try {
     const saved = state.currentStack
-      ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent })
-      : await api("POST", "/api/stacks", { name, content, env_content: envContent });
+      ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), { name, content, env_content: envContent, category: $("#stack-category").value.trim() })
+      : await api("POST", "/api/stacks", { name, content, env_content: envContent, category: $("#stack-category").value.trim() });
     state.currentStack = name;
     setStackPath(saved.path);
     const editHash = "#/edit/" + encodeURIComponent(name);

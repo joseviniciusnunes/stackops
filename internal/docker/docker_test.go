@@ -238,6 +238,35 @@ func TestListVolumesJSONInvalido(t *testing.T) {
 	}
 }
 
+func TestRunningProjects(t *testing.T) {
+	fakeCommand(t, "app\nweb-perito\n\napi-perito\n", "", 0)
+
+	projects, err := RunningProjects()
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if len(projects) != 3 {
+		t.Fatalf("esperava 3 projetos, veio %d", len(projects))
+	}
+	for _, name := range []string{"app", "web-perito", "api-perito"} {
+		if !projects[name] {
+			t.Errorf("projeto %q deveria estar em execução", name)
+		}
+	}
+}
+
+func TestRunningProjectsVazio(t *testing.T) {
+	fakeCommand(t, "", "", 0)
+
+	projects, err := RunningProjects()
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if len(projects) != 0 {
+		t.Fatalf("esperava nenhum projeto, veio %d", len(projects))
+	}
+}
+
 func TestComposeProject(t *testing.T) {
 	casos := map[string]string{
 		"com.docker.compose.project=app,com.docker.compose.volume=db": "app",

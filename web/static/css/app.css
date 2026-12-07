@@ -171,36 +171,49 @@ body {
     font-size: 12px;
 }
 
-/* Cards */
-.cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 16px;
+/* Lista de stacks agrupada por categoria */
+.stack-group {
+    margin-bottom: 24px;
 }
-.card {
+.stack-group-title {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+    margin: 0 0 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+}
+.stack-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.stack-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     background: var(--bg-panel);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px;
+    border-radius: 10px;
+    padding: 12px 16px;
     cursor: pointer;
-    transition:
-        border-color 0.15s,
-        transform 0.1s;
+    transition: border-color 0.15s;
 }
-.card:hover {
+.stack-row:hover {
     border-color: var(--accent);
-    transform: translateY(-2px);
 }
-.card h3 {
-    font-size: 16px;
-    margin-bottom: 8px;
+.stack-row-name {
+    font-size: 15px;
+    font-weight: 600;
 }
-.card p {
+.stack-row-updated {
     font-size: 12px;
     color: var(--text-dim);
+    margin-left: auto;
 }
-.card .card-actions {
-    margin-top: 12px;
+.stack-row-actions {
     display: flex;
     gap: 8px;
 }
@@ -725,11 +738,11 @@ body {
     font-weight: 600;
     margin-left: 8px;
 }
-.stack-status-badge.active {
+.stack-status-badge.running {
     background: rgba(63, 185, 80, 0.15);
     color: var(--ok);
 }
-.stack-status-badge.inactive {
+.stack-status-badge.stopped {
     background: rgba(229, 83, 75, 0.15);
     color: var(--danger);
 }

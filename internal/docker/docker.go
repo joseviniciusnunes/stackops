@@ -139,6 +139,29 @@ func ListContainers() ([]Container, error) {
 	return containers, nil
 }
 
+// RunningProjects retorna o conjunto de projetos compose que possuem ao menos
+// um container em execução. Usa a label `com.docker.compose.project`, que o
+// docker compose aplica a todos os containers que ele gerencia.
+func RunningProjects() (map[string]bool, error) {
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+
+	out, err := output(ctx, "ps", "--filter", "status=running", "--format", "{{.Label \"com.docker.compose.project\"}}")
+	if err != nil {
+		return nil, fmt.Errorf("docker ps: %w", err)
+	}
+
+	projects := make(map[string]bool)
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	for sc.Scan() {
+		name := strings.TrimSpace(sc.Text())
+		if name != "" {
+			projects[name] = true
+		}
+	}
+	return projects, nil
+}
+
 // mergeStats preenche CPU/memória dos containers em execução.
 // Falhas de stats não impedem a listagem.
 func mergeStats(containers []Container) {
