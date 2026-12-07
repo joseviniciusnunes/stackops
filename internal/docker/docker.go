@@ -242,14 +242,17 @@ func Logs(id string, tail int) (string, error) {
 
 // FollowLogs transmite as últimas `tail` linhas e continua enviando novos
 // fragmentos em tempo real (docker logs -f) até o contexto ser cancelado.
-func FollowLogs(ctx context.Context, id string, tail int, fn func(stream, chunk string)) error {
+// O callback started é chamado na primeira saída do processo (ou quando ele
+// termina sem saída), permitindo que o chamador libere a conexão sem esperar
+// o backlog inteiro e ainda detecte falhas de inicialização.
+func FollowLogs(ctx context.Context, id string, tail int, started func(), fn func(stream, chunk string)) error {
 	if err := ValidateID(id); err != nil {
 		return err
 	}
 	if tail <= 0 || tail > 5000 {
 		tail = 200
 	}
-	cmd := exec.CommandContext(ctx, "docker", "logs", "--follow", "--tail", fmt.Sprintf("%d", tail), "--timestamps", id)
+	cmd := newCommand(ctx, "docker", "logs", "--follow", "--tail", fmt.Sprintf("%d", tail), "--timestamps", id)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("docker logs: %w", err)
@@ -262,11 +265,23 @@ func FollowLogs(ctx context.Context, id string, tail int, fn func(stream, chunk 
 		return fmt.Errorf("docker logs: %w", err)
 	}
 
+	var startedOnce sync.Once
+	notifyStarted := func() {
+		if started != nil {
+			startedOnce.Do(started)
+		}
+	}
+	wrapFn := func(stream, chunk string) {
+		notifyStarted()
+		fn(stream, chunk)
+	}
+
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); scanChunks(stdout, "stdout", fn) }()
-	go func() { defer wg.Done(); scanChunks(stderr, "stderr", fn) }()
+	go func() { defer wg.Done(); scanChunks(stdout, "stdout", wrapFn) }()
+	go func() { defer wg.Done(); scanChunks(stderr, "stderr", wrapFn) }()
 	wg.Wait()
+	notifyStarted()
 
 	if err := cmd.Wait(); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("docker logs: %w", err)

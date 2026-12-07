@@ -60,6 +60,63 @@ func TestOutputSucesso(t *testing.T) {
 	}
 }
 
+func TestFollowLogsChamaStartedETransmiteChunks(t *testing.T) {
+	fakeCommand(t, "linha-um\nlinha-dois\n", "erro-um\n", 0)
+
+	startedCalled := false
+	var chunks []string
+	err := FollowLogs(context.Background(), "container-id", 50,
+		func() { startedCalled = true },
+		func(stream, chunk string) { chunks = append(chunks, stream+":"+chunk) })
+	if err != nil {
+		t.Fatalf("FollowLogs: %v", err)
+	}
+	if !startedCalled {
+		t.Error("callback started não foi chamado")
+	}
+	joined := strings.Join(chunks, "")
+	if !strings.Contains(joined, "stdout:linha-um\nlinha-dois\n") {
+		t.Errorf("chunks de stdout ausentes: %q", joined)
+	}
+	if !strings.Contains(joined, "stderr:erro-um\n") {
+		t.Errorf("chunks de stderr ausentes: %q", joined)
+	}
+}
+
+func TestFollowLogsErroDeStartNaoChamaStarted(t *testing.T) {
+	orig := newCommand
+	t.Cleanup(func() { newCommand = orig })
+	newCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "/caminho/que/nao/existe")
+	}
+
+	startedCalled := false
+	err := FollowLogs(context.Background(), "container-id", 50,
+		func() { startedCalled = true },
+		func(stream, chunk string) {})
+	if err == nil {
+		t.Fatal("esperava erro de start")
+	}
+	if startedCalled {
+		t.Error("started não deveria ser chamado quando o processo não inicia")
+	}
+}
+
+func TestFollowLogsSemSaidaChamaStartedAoTerminar(t *testing.T) {
+	fakeCommand(t, "", "", 0)
+
+	startedCalled := false
+	err := FollowLogs(context.Background(), "container-id", 50,
+		func() { startedCalled = true },
+		func(stream, chunk string) {})
+	if err != nil {
+		t.Fatalf("FollowLogs: %v", err)
+	}
+	if !startedCalled {
+		t.Error("started deveria ser chamado mesmo sem saída do processo")
+	}
+}
+
 func TestValidateID(t *testing.T) {
 	validos := []string{"abc123", "meu-container", "app_web_1", "a1b2c3d4e5f6"}
 	for _, id := range validos {

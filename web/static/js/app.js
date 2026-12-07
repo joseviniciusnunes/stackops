@@ -816,8 +816,14 @@ networks:
   }
 
   let logsSource = null;
+  let logsReconnect = null;
 
   function closeLogsModal() {
+    if (logsReconnect) {
+      clearTimeout(logsReconnect.timer);
+      logsReconnect.closed = true;
+      logsReconnect = null;
+    }
     if (logsSource) {
       logsSource.close();
       logsSource = null;
@@ -832,10 +838,11 @@ networks:
     term.innerHTML = '<div class="terminal-empty">conectando...</div>';
     $("#logs-modal").classList.remove("hidden");
 
-    // streaming em tempo real via SSE (docker logs -f)
+    // streaming em tempo real via SSE (docker logs -f), com reconexão
+    // automática quando a transmissão cai no meio do acompanhamento
     const url = "/api/containers/" + encodeURIComponent(id) + "/logs?follow=1&tail=300";
-    const source = new EventSource(url);
-    logsSource = source;
+    const session = { closed: false, timer: null, attempts: 0 };
+    logsReconnect = session;
     let first = true;
     let pendingChunks = [];
     let renderScheduled = false;
@@ -843,7 +850,7 @@ networks:
 
     function renderPendingChunks() {
       renderScheduled = false;
-      if (logsSource !== source) {
+      if (session.closed) {
         pendingChunks = [];
         return;
       }
@@ -894,50 +901,68 @@ networks:
       status.className = "terminal-empty";
       status.textContent = message;
       term.appendChild(status);
+      if ($("#logs-autoscroll").checked) {
+        term.scrollTop = term.scrollHeight;
+      }
     }
 
-    source.onopen = () => {
-      if (logsSource === source && first) {
-        term.innerHTML = '<div class="terminal-empty">aguardando logs...</div>';
-      }
-    };
+    function connect() {
+      if (session.closed) return;
+      const source = new EventSource(url);
+      logsSource = source;
 
-    source.onmessage = (ev) => {
-      let chunk;
-      try {
-        const data = JSON.parse(ev.data);
-        chunk = { stream: data.stream, chunk: data.chunk };
-      } catch (e) {
-        chunk = { stream: "stdout", chunk: ev.data };
-      }
-      if (typeof chunk.chunk !== "string") return;
-      pendingChunks.push(chunk);
-      if (!renderScheduled) {
-        renderScheduled = true;
-        requestAnimationFrame(renderPendingChunks);
-      }
-    };
+      source.onopen = () => {
+        if (session.closed || logsSource !== source) return;
+        session.attempts = 0;
+        if (first) {
+          term.innerHTML = '<div class="terminal-empty">aguardando logs...</div>';
+        }
+      };
 
-    source.addEventListener("log-error", (ev) => {
-      if (logsSource !== source) return;
-      let message = "Não foi possível acompanhar os logs.";
-      try {
-        message = JSON.parse(ev.data).message || message;
-      } catch (e) { /* usa a mensagem padrão */ }
-      showStreamStatus(message);
-      source.close();
-      logsSource = null;
-    });
+      source.onmessage = (ev) => {
+        let chunk;
+        try {
+          const data = JSON.parse(ev.data);
+          chunk = { stream: data.stream, chunk: data.chunk };
+        } catch (e) {
+          chunk = { stream: "stdout", chunk: ev.data };
+        }
+        if (typeof chunk.chunk !== "string") return;
+        pendingChunks.push(chunk);
+        if (!renderScheduled) {
+          renderScheduled = true;
+          requestAnimationFrame(renderPendingChunks);
+        }
+      };
 
-    source.onerror = () => {
-      if (logsSource === source) {
-        showStreamStatus(first
-          ? "Não foi possível carregar os logs. Tente abrir novamente."
-          : "Transmissão encerrada. Reabra os logs para reconectar.");
+      source.addEventListener("log-error", (ev) => {
+        if (session.closed || logsSource !== source) return;
+        let message = "Não foi possível acompanhar os logs.";
+        try {
+          message = JSON.parse(ev.data).message || message;
+        } catch (e) { /* usa a mensagem padrão */ }
+        showStreamStatus(message);
+        source.close();
+        if (logsSource === source) logsSource = null;
+      });
+
+      source.onerror = () => {
+        if (session.closed || logsSource !== source) return;
         source.close();
         logsSource = null;
-      }
-    };
+        if (first) {
+          showStreamStatus("Não foi possível carregar os logs. Tente abrir novamente.");
+          return;
+        }
+        // queda no meio da transmissão: reconecta sozinho com backoff
+        session.attempts += 1;
+        const delay = Math.min(1000 * session.attempts, 5000);
+        showStreamStatus("Transmissão interrompida. Reconectando...");
+        session.timer = setTimeout(connect, delay);
+      };
+    }
+
+    connect();
   }
 
   // ---------- cron / agendamentos ----------

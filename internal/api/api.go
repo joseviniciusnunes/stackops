@@ -726,6 +726,8 @@ func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // streamContainerLogs transmite os logs do container em tempo real via SSE.
+// Os headers são enviados assim que o processo `docker logs` inicia (antes da
+// primeira linha), para que o navegador abra a conexão sem esperar o backlog.
 func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id string, tail int) {
 	if err := docker.ValidateID(id); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -736,12 +738,6 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 		writeError(w, http.StatusInternalServerError, "streaming não suportado")
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
 
 	ctx := r.Context()
 	writeEvent := func(event string, payload []byte) error {
@@ -768,9 +764,10 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 		data   string
 	}
 	chunks := make(chan logChunk, 64)
+	started := make(chan struct{})
 	followDone := make(chan error, 1)
 	go func() {
-		err := docker.FollowLogs(ctx, id, tail, func(stream, chunk string) {
+		err := docker.FollowLogs(ctx, id, tail, func() { close(started) }, func(stream, chunk string) {
 			select {
 			case chunks <- logChunk{stream: stream, data: chunk}:
 			case <-ctx.Done():
@@ -780,43 +777,104 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 		followDone <- err
 	}()
 
-	heartbeat := time.NewTicker(15 * time.Second)
-	defer heartbeat.Stop()
+	// Só envia os headers SSE depois que o docker logs começou a produzir
+	// saída: se o comando falhar na largada (container inexistente, daemon
+	// fora), o cliente ainda recebe um erro HTTP em vez de um stream vazio
+	// com status 200.
+	select {
+	case <-started:
+	case err := <-followDone:
+		if err != nil && ctx.Err() == nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	case <-ctx.Done():
+		return
+	}
+
+	// Se o processo já terminou com erro (ex.: container inexistente), devolve
+	// erro HTTP em vez de abrir um stream que morre imediatamente. O select
+	// anterior pode ter escolhido `started` mesmo com followDone pronto, então
+	// aguardamos um instante para o resultado do processo chegar.
+	select {
+	case err := <-followDone:
+		if err != nil && ctx.Err() == nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	case <-time.After(100 * time.Millisecond):
+	case <-ctx.Done():
+		return
+	}
+
+	// Drena os chunks já produzidos antes de abrir o stream, para não perder
+	// a saída gerada entre o início do processo e o envio dos headers.
+	var buffered []logChunk
+drain:
 	for {
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				if err := <-followDone; err != nil && ctx.Err() == nil {
-					payload, marshalErr := json.Marshal(map[string]string{"message": err.Error()})
-					if marshalErr != nil {
-						payload = []byte(`{"message":"falha ao acompanhar logs"}`)
-					}
-					if err := writeEvent("log-error", payload); err != nil {
-						return
-					}
-				}
-				return
+				break drain
 			}
-			payload, err := json.Marshal(struct {
-				Stream string `json:"stream"`
-				Chunk  string `json:"chunk"`
-			}{Stream: chunk.stream, Chunk: chunk.data})
-			if err != nil {
-				payload = []byte(`{"message":"falha ao serializar linha de log"}`)
-				if writeErr := writeEvent("log-error", payload); writeErr != nil {
+			buffered = append(buffered, chunk)
+		default:
+			break drain
+		}
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		var chunk logChunk
+		var ok bool
+		if len(buffered) > 0 {
+			chunk, ok = buffered[0], true
+			buffered = buffered[1:]
+		} else {
+			select {
+			case chunk, ok = <-chunks:
+			case <-heartbeat.C:
+				if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
 					return
 				}
+				flusher.Flush()
+				continue
+			case <-ctx.Done():
 				return
 			}
-			if err := writeEvent("", payload); err != nil {
+		}
+		if !ok {
+			if err := <-followDone; err != nil && ctx.Err() == nil {
+				payload, marshalErr := json.Marshal(map[string]string{"message": err.Error()})
+				if marshalErr != nil {
+					payload = []byte(`{"message":"falha ao acompanhar logs"}`)
+				}
+				if err := writeEvent("log-error", payload); err != nil {
+					return
+				}
+			}
+			return
+		}
+		payload, err := json.Marshal(struct {
+			Stream string `json:"stream"`
+			Chunk  string `json:"chunk"`
+		}{Stream: chunk.stream, Chunk: chunk.data})
+		if err != nil {
+			payload = []byte(`{"message":"falha ao serializar linha de log"}`)
+			if writeErr := writeEvent("log-error", payload); writeErr != nil {
 				return
 			}
-		case <-heartbeat.C:
-			if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
-				return
-			}
-			flusher.Flush()
-		case <-ctx.Done():
+			return
+		}
+		if err := writeEvent("", payload); err != nil {
 			return
 		}
 	}

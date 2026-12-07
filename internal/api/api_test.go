@@ -209,6 +209,29 @@ func TestContainerLogsSSESerializaSaidaDoDocker(t *testing.T) {
 	}
 }
 
+func TestContainerLogsSSEFalhaDeStartRetornaErroHTTP(t *testing.T) {
+	binDir := t.TempDir()
+	dockerPath := filepath.Join(binDir, "docker")
+	script := "#!/bin/sh\necho 'No such container: abc' >&2\nexit 1\n"
+	if err := os.WriteFile(dockerPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("criar docker falso: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/containers/container-id/logs?follow=1", nil)
+	srv.streamContainerLogs(rec, req, "container-id", 40)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("falha ao iniciar o docker logs deveria retornar 400, obteve %d body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); strings.Contains(ct, "event-stream") {
+		t.Errorf("resposta de erro não deveria ser um stream SSE, Content-Type=%q", ct)
+	}
+}
+
 // loginAs cria um usuário e retorna um client autenticado com o cookie de sessão.
 func loginAs(t *testing.T, srv *Server, ts *httptest.Server, username, password string) *http.Client {
 	t.Helper()
