@@ -38,7 +38,7 @@ func TestArquivosEstaticos(t *testing.T) {
 	ts := httptest.NewServer(Handler())
 	defer ts.Close()
 
-	for _, path := range []string{"/js/app.js", "/css/app.css"} {
+	for _, path := range []string{"/js/main.js", "/js/utils.js", "/css/app.css"} {
 		res, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
