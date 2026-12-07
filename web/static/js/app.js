@@ -709,23 +709,25 @@ networks:
 
   // ---------- containers ----------
   let containersTimer = null;
+  let containersPolling = false; // true enquanto a view de containers está ativa
   let containersFilter = "running"; // padrão: apenas em execução
   let containersLoaded = false; // controla o loading da primeira carga
 
   function startContainersPolling() {
     stopContainersPolling();
+    containersPolling = true;
     containersLoaded = false;
     $("#containers-loading").classList.remove("hidden");
     $("#containers-table").classList.add("hidden");
     $("#containers-empty").classList.add("hidden");
     $("#containers-error").classList.add("hidden");
     loadContainers();
-    containersTimer = setInterval(loadContainers, 2000);
   }
 
   function stopContainersPolling() {
+    containersPolling = false;
     if (containersTimer) {
-      clearInterval(containersTimer);
+      clearTimeout(containersTimer);
       containersTimer = null;
     }
   }
@@ -745,6 +747,8 @@ networks:
   }
 
   async function loadContainers() {
+    // agenda o próximo ciclo somente após esta carga terminar: com setInterval,
+    // uma resposta lenta (docker stats demora segundos) empilhava requests
     try {
       const all = await api("GET", "/api/containers");
       const containers = containersFilter === "running"
@@ -800,6 +804,12 @@ networks:
       const errEl = $("#containers-error");
       errEl.textContent = "Falha ao listar containers: " + e.message;
       errEl.classList.remove("hidden");
+    } finally {
+      // próximo ciclo só é agendado depois desta carga terminar e apenas se a
+      // view ainda estiver ativa — nunca empilha requests pendentes
+      if (containersPolling) {
+        containersTimer = setTimeout(loadContainers, 2000);
+      }
     }
   }
 
@@ -839,8 +849,9 @@ networks:
     $("#logs-modal").classList.remove("hidden");
 
     // streaming em tempo real via SSE (docker logs -f), com reconexão
-    // automática quando a transmissão cai no meio do acompanhamento
-    const url = "/api/containers/" + encodeURIComponent(id) + "/logs?follow=1&tail=300";
+    // automática quando a transmissão cai no meio do acompanhamento;
+    // começa pelas últimas linhas em vez de despejar o backlog inteiro
+    const url = "/api/containers/" + encodeURIComponent(id) + "/logs?follow=1&tail=100";
     const session = { closed: false, timer: null, attempts: 0 };
     logsReconnect = session;
     let first = true;
