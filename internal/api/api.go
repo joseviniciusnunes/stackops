@@ -76,6 +76,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("GET /api/containers", s.listContainers)
 	protected.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
 	protected.HandleFunc("POST /api/containers/{id}/restart", s.restartContainer)
+	protected.HandleFunc("GET /api/volumes", s.listVolumes)
+	protected.HandleFunc("GET /api/disk", s.diskUsage)
 	protected.HandleFunc("GET /api/cron", s.listJobs)
 	protected.HandleFunc("POST /api/cron", s.createJob)
 	protected.HandleFunc("PUT /api/cron/{id}", s.updateJob)
@@ -698,6 +700,26 @@ func (s *Server) listContainers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, containers)
+}
+
+// --- volumes e disco ---
+
+func (s *Server) listVolumes(w http.ResponseWriter, r *http.Request) {
+	volumes, err := docker.ListVolumes()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, volumes)
+}
+
+func (s *Server) diskUsage(w http.ResponseWriter, r *http.Request) {
+	usage, err := docker.HostDiskUsage()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, usage)
 }
 
 type logsTextResponse struct {

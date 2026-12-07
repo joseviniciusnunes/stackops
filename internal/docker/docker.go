@@ -12,8 +12,11 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -314,4 +317,118 @@ func Restart(id string) error {
 		return fmt.Errorf("docker restart: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// Volume representa um volume Docker com seu tamanho em disco.
+type Volume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver"`
+	Mountpoint string `json:"mountpoint"`
+	Size       int64  `json:"size"` // bytes
+	InUse      bool   `json:"in_use"`
+	Project    string `json:"project"` // projeto do compose, quando houver
+}
+
+// dfVolumeJSON é o formato de cada item de `docker system df -v --format json`.
+type dfVolumeJSON struct {
+	Name       string `json:"Name"`
+	Driver     string `json:"Driver"`
+	Mountpoint string `json:"Mountpoint"`
+	Size       string `json:"Size"`
+	Links      string `json:"Links"`
+	Labels     string `json:"Labels"`
+}
+
+type dfVolumesJSON struct {
+	Volumes []dfVolumeJSON `json:"Volumes"`
+}
+
+// ListVolumes retorna os volumes Docker com tamanho e uso.
+func ListVolumes() ([]Volume, error) {
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	out, err := output(ctx, "system", "df", "-v", "--format", "json")
+	if err != nil {
+		return nil, fmt.Errorf("docker system df: %w", err)
+	}
+
+	var parsed dfVolumesJSON
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return nil, fmt.Errorf("docker system df: %w", err)
+	}
+
+	volumes := make([]Volume, 0, len(parsed.Volumes))
+	for _, v := range parsed.Volumes {
+		links, _ := strconv.Atoi(strings.TrimSpace(v.Links))
+		volumes = append(volumes, Volume{
+			Name:       v.Name,
+			Driver:     v.Driver,
+			Mountpoint: v.Mountpoint,
+			Size:       int64(parseBytes(strings.TrimSpace(v.Size))),
+			InUse:      links > 0,
+			Project:    composeProject(v.Labels),
+		})
+	}
+	sort.Slice(volumes, func(i, j int) bool {
+		if volumes[i].Size != volumes[j].Size {
+			return volumes[i].Size > volumes[j].Size
+		}
+		return volumes[i].Name < volumes[j].Name
+	})
+	return volumes, nil
+}
+
+// composeProject extrai o projeto do compose das labels do volume.
+func composeProject(labels string) string {
+	for _, part := range strings.Split(labels, ",") {
+		key, value, found := strings.Cut(part, "=")
+		if found && strings.TrimSpace(key) == "com.docker.compose.project" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// DiskUsage descreve o uso de disco do host onde o Docker armazena os dados.
+type DiskUsage struct {
+	Total       int64   `json:"total"`        // bytes
+	Used        int64   `json:"used"`         // bytes
+	Free        int64   `json:"free"`         // bytes
+	UsedPercent float64 `json:"used_percent"` // 0-100
+	Path        string  `json:"path"`
+}
+
+// HostDiskUsage retorna o uso de disco do sistema de arquivos que contém o
+// diretório de dados do Docker (onde ficam imagens, volumes e containers).
+func HostDiskUsage() (DiskUsage, error) {
+	path := dockerRootDir()
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil {
+		return DiskUsage{}, fmt.Errorf("statfs %s: %w", path, err)
+	}
+	blockSize := uint64(stat.Bsize)
+	total := stat.Blocks * blockSize
+	free := stat.Bavail * blockSize
+	used := total - stat.Bfree*blockSize
+	usage := DiskUsage{Total: int64(total), Used: int64(used), Free: int64(free), Path: path}
+	if total > 0 {
+		usage.UsedPercent = float64(used) / float64(total) * 100
+	}
+	return usage, nil
+}
+
+// dockerRootDir descobre o diretório de dados do Docker; em caso de falha,
+// usa /var/lib/docker, o padrão da maioria das instalações.
+func dockerRootDir() string {
+	ctx, cancel := dockerTimeout()
+	defer cancel()
+	out, err := output(ctx, "info", "--format", "{{.DockerRootDir}}")
+	if err != nil {
+		return "/var/lib/docker"
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return "/var/lib/docker"
+	}
+	return dir
 }

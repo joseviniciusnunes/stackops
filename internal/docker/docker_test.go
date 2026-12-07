@@ -186,3 +186,105 @@ func TestParseMemUsage(t *testing.T) {
 		t.Error("formato inválido deveria retornar zeros")
 	}
 }
+
+func TestListVolumes(t *testing.T) {
+	fakeCommand(t, `{"Volumes":[
+		{"Name":"pequeno","Driver":"local","Mountpoint":"/var/lib/docker/volumes/pequeno/_data","Size":"1MB","Links":"0","Labels":""},
+		{"Name":"grande","Driver":"local","Mountpoint":"/var/lib/docker/volumes/grande/_data","Size":"2GB","Links":"2","Labels":"com.docker.compose.project=minhaapp,com.docker.compose.volume=db"},
+		{"Name":"medio","Driver":"local","Mountpoint":"/var/lib/docker/volumes/medio/_data","Size":"500MB","Links":"1","Labels":"outra=coisa"}
+	]}`, "", 0)
+
+	volumes, err := ListVolumes()
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if len(volumes) != 3 {
+		t.Fatalf("esperava 3 volumes, veio %d", len(volumes))
+	}
+	// ordenado por tamanho decrescente
+	if volumes[0].Name != "grande" || volumes[1].Name != "medio" || volumes[2].Name != "pequeno" {
+		t.Errorf("ordenação incorreta: %v", []string{volumes[0].Name, volumes[1].Name, volumes[2].Name})
+	}
+	if volumes[0].Size != 2e9 {
+		t.Errorf("tamanho do volume grande incorreto: %v", volumes[0].Size)
+	}
+	if !volumes[0].InUse {
+		t.Error("volume com links > 0 deveria estar em uso")
+	}
+	if volumes[2].InUse {
+		t.Error("volume com links = 0 não deveria estar em uso")
+	}
+	if volumes[0].Project != "minhaapp" {
+		t.Errorf("projeto do compose incorreto: %q", volumes[0].Project)
+	}
+	if volumes[2].Project != "" {
+		t.Errorf("volume sem label de compose deveria ter projeto vazio, veio %q", volumes[2].Project)
+	}
+}
+
+func TestListVolumesErro(t *testing.T) {
+	fakeCommand(t, "", "Cannot connect to the Docker daemon", 1)
+
+	if _, err := ListVolumes(); err == nil {
+		t.Fatal("esperava erro")
+	}
+}
+
+func TestListVolumesJSONInvalido(t *testing.T) {
+	fakeCommand(t, "não é json", "", 0)
+
+	if _, err := ListVolumes(); err == nil {
+		t.Fatal("esperava erro de parse")
+	}
+}
+
+func TestComposeProject(t *testing.T) {
+	casos := map[string]string{
+		"com.docker.compose.project=app,com.docker.compose.volume=db": "app",
+		"outra=coisa":                            "",
+		"":                                       "",
+		"com.docker.compose.project=com-espacos": "com-espacos",
+	}
+	for in, want := range casos {
+		if got := composeProject(in); got != want {
+			t.Errorf("composeProject(%q) = %q, esperava %q", in, got, want)
+		}
+	}
+}
+
+func TestHostDiskUsage(t *testing.T) {
+	// dockerRootDir cai no default quando o docker info falha
+	fakeCommand(t, "", "docker indisponível", 1)
+
+	usage, err := HostDiskUsage()
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if usage.Total <= 0 {
+		t.Errorf("total deveria ser positivo, veio %d", usage.Total)
+	}
+	if usage.Used <= 0 {
+		t.Errorf("usado deveria ser positivo, veio %d", usage.Used)
+	}
+	if usage.Free <= 0 {
+		t.Errorf("livre deveria ser positivo, veio %d", usage.Free)
+	}
+	if usage.UsedPercent <= 0 || usage.UsedPercent > 100 {
+		t.Errorf("percentual fora do intervalo: %v", usage.UsedPercent)
+	}
+	if usage.Path != "/var/lib/docker" {
+		t.Errorf("path deveria ser o default, veio %q", usage.Path)
+	}
+}
+
+func TestDockerRootDir(t *testing.T) {
+	fakeCommand(t, "/var/lib/docker\n", "", 0)
+	if got := dockerRootDir(); got != "/var/lib/docker" {
+		t.Errorf("dockerRootDir() = %q", got)
+	}
+
+	fakeCommand(t, "", "erro", 1)
+	if got := dockerRootDir(); got != "/var/lib/docker" {
+		t.Errorf("dockerRootDir() deveria cair no default, veio %q", got)
+	}
+}

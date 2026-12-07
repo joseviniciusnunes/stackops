@@ -72,6 +72,14 @@
           </svg>
           <span>Containers</span>
         </a>
+        <a href="#/volumes" class="menu-item" data-route="volumes">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <ellipse cx="12" cy="6" rx="8" ry="3" />
+            <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
+            <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+          </svg>
+          <span>Volumes</span>
+        </a>
         <a href="#/cron" class="menu-item" data-route="cron">
           <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -225,6 +233,40 @@
           <tbody id="containers-body"></tbody>
         </table>
         <p id="containers-empty" class="empty hidden">No containers found.</p>
+      </section>
+
+      <!-- Volumes -->
+      <section id="view-volumes" class="view hidden">
+        <header class="view-header">
+          <h1>Volumes</h1>
+          <span class="live-indicator" id="volumes-total">—</span>
+        </header>
+        <!-- Host disk usage -->
+        <div id="disk-bar" class="disk-bar hidden">
+          <span class="disk-label">Host disk</span>
+          <div class="disk-track">
+            <div id="disk-fill" class="disk-fill"></div>
+          </div>
+          <span id="disk-text" class="disk-text">—</span>
+        </div>
+        <div id="volumes-loading" class="loading hidden">
+          <div class="spinner"></div>
+          <span>Loading volumes...</span>
+        </div>
+        <p id="volumes-error" class="empty error-text hidden"></p>
+        <table class="table" id="volumes-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Project</th>
+              <th>Driver</th>
+              <th>Size</th>
+              <th>In use</th>
+            </tr>
+          </thead>
+          <tbody id="volumes-body"></tbody>
+        </table>
+        <p id="volumes-empty" class="empty hidden">No volumes found.</p>
       </section>
 
       <!-- Cron -->

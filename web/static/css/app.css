@@ -674,6 +674,60 @@ body {
     background: var(--danger);
 }
 
+/* Barra de uso de disco do host */
+.disk-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    margin-bottom: 16px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+}
+.disk-label {
+    color: var(--text-dim);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+}
+.disk-track {
+    flex: 1;
+    height: 8px;
+    background: var(--bg-hover);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.disk-fill {
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+    border-radius: 4px;
+    transition: width 0.5s;
+}
+.disk-fill.warn {
+    background: var(--warn);
+}
+.disk-fill.crit {
+    background: var(--danger);
+}
+.disk-text {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+/* Nomes de volume podem ser hashes longos: trunca para não estourar a tabela */
+.vol-name {
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* Modal */
 .modal {
     position: fixed;
