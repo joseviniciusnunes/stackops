@@ -78,7 +78,7 @@ type Store struct {
 func Open(path string) (*Store, error) {
 	s := &Store{path: path}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("criar diretório do banco: %w", err)
+		return nil, fmt.Errorf("creating database directory: %w", err)
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -114,10 +114,10 @@ func (s *Store) saveLocked() error {
 }
 
 // ErrNotFound indica que o recurso solicitado não existe.
-var ErrNotFound = errors.New("registro não encontrado")
+var ErrNotFound = errors.New("record not found")
 
 // ErrConflict indica violação de unicidade (ex.: nome de stack duplicado).
-var ErrConflict = errors.New("registro já existe")
+var ErrConflict = errors.New("record already exists")
 
 // UpsertStack cria ou atualiza uma stack.
 // Na criação, a stack nasce ativa; na atualização, o estado ativo é preservado.

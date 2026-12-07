@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestOutputIncluiStderr(t *testing.T) {
 	if !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("erro deveria conter o stderr do docker, veio: %v", err)
 	}
-	if !strings.Contains(err.Error(), "docker.sock está montado") {
+	if !strings.Contains(err.Error(), "docker.sock is mounted") {
 		t.Errorf("erro de permissão deveria orientar sobre o socket montado, veio: %v", err)
 	}
 }
@@ -43,7 +44,7 @@ func TestOutputErroSemDicaDePermissao(t *testing.T) {
 	if err == nil {
 		t.Fatal("esperava erro")
 	}
-	if strings.Contains(err.Error(), "docker.sock está montado") {
+	if strings.Contains(err.Error(), "docker.sock is mounted") {
 		t.Errorf("erro que não é de permissão não deveria sugerir ajuste de socket, veio: %v", err)
 	}
 }
@@ -64,17 +65,24 @@ func TestFollowLogsChamaStartedETransmiteChunks(t *testing.T) {
 	fakeCommand(t, "linha-um\nlinha-dois\n", "erro-um\n", 0)
 
 	startedCalled := false
+	var mu sync.Mutex
 	var chunks []string
 	err := FollowLogs(context.Background(), "container-id", 50,
 		func() { startedCalled = true },
-		func(stream, chunk string) { chunks = append(chunks, stream+":"+chunk) })
+		func(stream, chunk string) {
+			mu.Lock()
+			chunks = append(chunks, stream+":"+chunk)
+			mu.Unlock()
+		})
 	if err != nil {
 		t.Fatalf("FollowLogs: %v", err)
 	}
 	if !startedCalled {
 		t.Error("callback started não foi chamado")
 	}
+	mu.Lock()
 	joined := strings.Join(chunks, "")
+	mu.Unlock()
 	if !strings.Contains(joined, "stdout:linha-um\nlinha-dois\n") {
 		t.Errorf("chunks de stdout ausentes: %q", joined)
 	}

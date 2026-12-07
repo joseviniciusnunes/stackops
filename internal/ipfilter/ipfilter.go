@@ -21,29 +21,29 @@ type Rule struct {
 func Validate(rule Rule) error {
 	if rule.Path == "" || !strings.HasPrefix(rule.Path, "/") ||
 		strings.ContainsAny(rule.Path, "?#") || strings.Contains(rule.Path, "//") {
-		return fmt.Errorf("path inválido: %q", rule.Path)
+		return fmt.Errorf("invalid path: %q", rule.Path)
 	}
 	if strings.Count(rule.Path, "*") > 1 || (strings.Contains(rule.Path, "*") && !strings.HasSuffix(rule.Path, "*")) {
-		return fmt.Errorf("o wildcard * só pode aparecer no final do path: %q", rule.Path)
+		return fmt.Errorf("the wildcard * can only appear at the end of the path: %q", rule.Path)
 	}
 	pathPattern := strings.TrimSuffix(rule.Path, "*")
 	cleanPattern := path.Clean(pathPattern)
 	if pathPattern != "" && pathPattern != cleanPattern && pathPattern != cleanPattern+"/" && pathPattern != "/" {
-		return fmt.Errorf("path inválido: %q", rule.Path)
+		return fmt.Errorf("invalid path: %q", rule.Path)
 	}
 	if prefix, err := netip.ParsePrefix(rule.CIDR); err == nil {
 		if prefix.Addr().Is4In6() {
-			return fmt.Errorf("CIDR ou IP inválido: %q", rule.CIDR)
+			return fmt.Errorf("invalid CIDR or IP: %q", rule.CIDR)
 		}
 	} else {
 		if addr, addrErr := netip.ParseAddr(rule.CIDR); addrErr != nil {
-			return fmt.Errorf("CIDR ou IP inválido: %q", rule.CIDR)
+			return fmt.Errorf("invalid CIDR or IP: %q", rule.CIDR)
 		} else if addr.Is4In6() {
-			return fmt.Errorf("CIDR ou IP inválido: %q", rule.CIDR)
+			return fmt.Errorf("invalid CIDR or IP: %q", rule.CIDR)
 		}
 	}
 	if rule.Action != "allow" && rule.Action != "deny" {
-		return fmt.Errorf("ação inválida: %q (use allow ou deny)", rule.Action)
+		return fmt.Errorf("invalid action: %q (use allow or deny)", rule.Action)
 	}
 	return nil
 }
@@ -90,7 +90,7 @@ func New(rules func() []Rule, trustedProxies string) (func(http.Handler) http.Ha
 		if err != nil {
 			addr, addrErr := netip.ParseAddr(value)
 			if addrErr != nil {
-				return nil, fmt.Errorf("proxy confiável inválido %q: %w", value, addrErr)
+				return nil, fmt.Errorf("invalid trusted proxy %q: %w", value, addrErr)
 			}
 			prefix = netip.PrefixFrom(addr, addr.BitLen())
 		}

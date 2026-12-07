@@ -33,7 +33,7 @@ func Login(configDir, host, username, password string) error {
 		return err
 	}
 	if strings.TrimSpace(username) == "" {
-		return errors.New("informe o usuário do registry")
+		return errors.New("provide the registry username")
 	}
 	dir, err := ensureConfigDir(configDir)
 	if err != nil {
@@ -80,7 +80,7 @@ func ValidateHost(host string) error {
 		return errors.New("informe o registry (ex.: ghcr.io)")
 	}
 	if !hostPattern.MatchString(host) {
-		return fmt.Errorf("registry inválido: %q", host)
+		return fmt.Errorf("invalid registry: %q", host)
 	}
 	return nil
 }
@@ -90,7 +90,7 @@ func ValidateHost(host string) error {
 // trabalho variável.
 func ensureConfigDir(configDir string) (string, error) {
 	if strings.TrimSpace(configDir) == "" {
-		return "", errors.New("diretório de config do docker não configurado")
+		return "", errors.New("docker config directory not configured")
 	}
 	abs, err := filepath.Abs(configDir)
 	if err != nil {

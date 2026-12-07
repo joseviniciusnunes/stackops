@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 
 <head>
   <meta charset="UTF-8" />
@@ -21,33 +21,33 @@
       <div class="brand login-brand"><img src="/img/logo.svg" alt="StackOps" class="brand-logo" /> StackOps</div>
       <form id="login-form">
         <div class="field">
-          <label for="login-username">Usuário</label>
+          <label for="login-username">Username</label>
           <input type="text" id="login-username" autocomplete="username" required />
         </div>
         <div class="field">
-          <label for="login-password">Senha</label>
+          <label for="login-password">Password</label>
           <input type="password" id="login-password" autocomplete="current-password" required />
         </div>
         <p id="login-error" class="login-error hidden"></p>
-        <button type="submit" class="btn btn-primary login-btn">Entrar</button>
+        <button type="submit" class="btn btn-primary login-btn">Sign in</button>
       </form>
       <form id="setup-token-form" class="hidden">
-        <p class="login-hint">Cole o token de configuração exibido no terminal para iniciar.</p>
+        <p class="login-hint">Paste the setup token shown in the terminal to get started.</p>
         <div class="field">
-          <label for="setup-token">Token de configuração</label>
+          <label for="setup-token">Setup token</label>
           <input type="password" id="setup-token" autocomplete="off" required />
         </div>
         <p id="setup-token-error" class="login-error hidden"></p>
-        <button type="submit" class="btn btn-primary login-btn">Continuar</button>
+        <button type="submit" class="btn btn-primary login-btn">Continue</button>
       </form>
       <form id="setup-password-form" class="hidden">
-        <p class="login-hint">Crie a senha da conta de administrador.</p>
+        <p class="login-hint">Create the administrator account password.</p>
         <div class="field">
-          <label for="setup-password">Senha do admin</label>
+          <label for="setup-password">Admin password</label>
           <input type="password" id="setup-password" autocomplete="new-password" minlength="4" required />
         </div>
         <p id="setup-password-error" class="login-error hidden"></p>
-        <button type="submit" class="btn btn-primary login-btn">Cadastrar senha</button>
+        <button type="submit" class="btn btn-primary login-btn">Set password</button>
       </form>
     </div>
   </div>
@@ -97,66 +97,66 @@
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.42 1.42-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56V20h-2v-.48A1.7 1.7 0 0 0 12.36 18a1.7 1.7 0 0 0-1.88.34l-.06.06-1.42-1.42.06-.06A1.7 1.7 0 0 0 9.4 15a1.7 1.7 0 0 0-1.56-1.04H7v-2h.84A1.7 1.7 0 0 0 9.4 10.92a1.7 1.7 0 0 0-.34-1.88l-.06-.06L10.42 7.56l.06.06A1.7 1.7 0 0 0 12.36 7.28 1.7 1.7 0 0 0 13.4 5.72V5h2v.72A1.7 1.7 0 0 0 16.44 7.28a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.42 1.42-.06.06A1.7 1.7 0 0 0 19.4 10.24 1.7 1.7 0 0 0 20.96 11.28H21v2h-.04A1.7 1.7 0 0 0 19.4 15Z" />
           </svg>
-          <span>Configurações</span>
+          <span>Settings</span>
         </a>
       </nav>
       <div class="sidebar-footer">
         <span id="current-user"></span>
-        <a href="#" id="btn-logout" class="logout-link">sair</a>
+        <a href="#" id="btn-logout" class="logout-link">sign out</a>
       </div>
     </aside>
 
     <main class="content">
-      <!-- Lista de stacks -->
+      <!-- Stack list -->
       <section id="view-stacks" class="view">
         <header class="view-header">
           <h1>Stacks</h1>
-          <button class="btn btn-primary" id="btn-new-stack">+ Nova Stack</button>
+          <button class="btn btn-primary" id="btn-new-stack">+ New Stack</button>
         </header>
         <div id="stacks-list" class="cards"></div>
-        <p id="stacks-empty" class="empty hidden">Nenhuma stack criada ainda.</p>
+        <p id="stacks-empty" class="empty hidden">No stacks created yet.</p>
       </section>
 
-      <!-- Editor de stack -->
+      <!-- Stack editor -->
       <section id="view-editor" class="view hidden">
         <header class="view-header">
-          <button class="btn btn-ghost" id="btn-back">← Voltar</button>
-          <h1 id="editor-title">Nova Stack</h1>
+          <button class="btn btn-ghost" id="btn-back">← Back</button>
+          <h1 id="editor-title">New Stack</h1>
           <div class="actions">
             <div class="status-toggle hidden" id="status-toggle"
-              title="Stack inativa: deploys atualizam a imagem mas não sobem containers">
-              <span class="toggle-label" id="status-label">Ativa</span>
+              title="Inactive stack: deploys update the image but do not start containers">
+              <span class="toggle-label" id="status-label">Active</span>
               <label class="switch">
                 <input type="checkbox" id="status-checkbox" checked />
                 <span class="slider"></span>
               </label>
             </div>
-            <button class="btn hidden" id="btn-rename">✎ Renomear</button>
+            <button class="btn hidden" id="btn-rename">✎ Rename</button>
             <button class="btn hidden" id="btn-recreate"
-              title="Força a recriação dos containers (down + up --force-recreate)">⟳ Recriar</button>
+              title="Forces container recreation (down + up --force-recreate)">⟳ Recreate</button>
             <button class="btn btn-danger hidden" id="btn-down">■ Down</button>
-            <button class="btn" id="btn-save-stack">Salvar</button>
+            <button class="btn" id="btn-save-stack">Save</button>
             <button class="btn btn-primary" id="btn-apply">✔ Apply</button>
           </div>
         </header>
         <div class="field" id="field-name">
-          <label for="stack-name">Nome da stack</label>
-          <input type="text" id="stack-name" placeholder="minha-app" autocomplete="off" />
+          <label for="stack-name">Stack name</label>
+          <input type="text" id="stack-name" placeholder="my-app" autocomplete="off" />
         </div>
         <p id="stack-path-info" class="hint hidden">
-          Diretório interno da stack: <code id="stack-path"></code>
+          Internal stack directory: <code id="stack-path"></code>
         </p>
         <div class="editor-wrap">
           <textarea id="editor"></textarea>
         </div>
 
-        <h2 class="terminal-title">Variáveis de ambiente (stack.env)</h2>
+        <h2 class="terminal-title">Environment variables (stack.env)</h2>
         <p class="hint">
-          O arquivo <code>stack.env</code> será gravado na raiz da stack. Para usá-lo, referencie no seu compose:
+          The <code>stack.env</code> file is written to the stack root. To use it, reference it in your compose:
         </p>
         <pre class="hint-code">services:
   app:
-    image: minha-imagem
+    image: my-image
     env_file:
       - stack.env</pre>
         <div class="editor-wrap">
@@ -167,33 +167,33 @@
       <!-- Tokens -->
       <section id="view-tokens" class="view hidden">
         <header class="view-header">
-          <h1>Tokens de atualização</h1>
+          <h1>Update tokens</h1>
         </header>
-        <p class="hint">Tokens não expiram. Use no header <code>x-api-key</code> para atualizar a stack (pull + up):</p>
-        <pre class="hint-code">curl -X POST -H "x-api-key: SEU_TOKEN" https://DOMINIO/api/deploy</pre>
+        <p class="hint">Tokens never expire. Use them in the <code>x-api-key</code> header to update a stack (pull + up):</p>
+        <pre class="hint-code">curl -X POST -H "x-api-key: YOUR_TOKEN" https://DOMAIN/api/deploy</pre>
         <div class="field">
           <label for="token-stack">Stack</label>
           <div class="row">
             <select id="token-stack"></select>
-            <button class="btn btn-primary" id="btn-new-token">+ Gerar token</button>
+            <button class="btn btn-primary" id="btn-new-token">+ Generate token</button>
           </div>
         </div>
         <div id="new-token-box" class="token-box hidden">
-          <p>⚠ Copie o token agora. Ele não será exibido novamente.</p>
+          <p>⚠ Copy the token now. It will not be shown again.</p>
           <code id="new-token-value"></code>
-          <button class="btn btn-ghost" id="btn-copy-token">Copiar</button>
+          <button class="btn btn-ghost" id="btn-copy-token">Copy</button>
         </div>
         <table class="table" id="tokens-table">
           <thead>
             <tr>
               <th>Stack</th>
-              <th>Criado em</th>
+              <th>Created</th>
               <th></th>
             </tr>
           </thead>
           <tbody id="tokens-body"></tbody>
         </table>
-        <p id="tokens-empty" class="empty hidden">Nenhum token gerado.</p>
+        <p id="tokens-empty" class="empty hidden">No tokens generated.</p>
       </section>
 
       <!-- Containers -->
@@ -201,57 +201,57 @@
         <header class="view-header">
           <h1>Containers</h1>
           <div class="filter-group" id="containers-filter">
-            <button class="btn btn-sm filter-btn active" data-filter="running">Em execução</button>
-            <button class="btn btn-sm filter-btn" data-filter="all">Todos</button>
+            <button class="btn btn-sm filter-btn active" data-filter="running">Running</button>
+            <button class="btn btn-sm filter-btn" data-filter="all">All</button>
           </div>
-          <span class="live-indicator" id="live-indicator">● ao vivo</span>
+          <span class="live-indicator" id="live-indicator">● live</span>
         </header>
         <div id="containers-loading" class="loading hidden">
           <div class="spinner"></div>
-          <span>Carregando containers...</span>
+          <span>Loading containers...</span>
         </div>
         <p id="containers-error" class="empty error-text hidden"></p>
         <table class="table" id="containers-table">
           <thead>
             <tr>
-              <th>Nome</th>
-              <th>Imagem</th>
-              <th>Estado</th>
+              <th>Name</th>
+              <th>Image</th>
+              <th>State</th>
               <th>CPU</th>
-              <th>Memória</th>
+              <th>Memory</th>
               <th></th>
             </tr>
           </thead>
           <tbody id="containers-body"></tbody>
         </table>
-        <p id="containers-empty" class="empty hidden">Nenhum container encontrado.</p>
+        <p id="containers-empty" class="empty hidden">No containers found.</p>
       </section>
 
-      <!-- Cron (cron) -->
+      <!-- Cron -->
       <section id="view-cron" class="view hidden">
         <header class="view-header">
           <h1>Cron</h1>
-          <button class="btn btn-primary" id="btn-new-job">+ Novo agendamento</button>
+          <button class="btn btn-primary" id="btn-new-job">+ New schedule</button>
         </header>
         <p class="hint">
-          Expressões cron de 5 campos: <code>minuto hora dia mês dia-semana</code>.
-          Ex.: <code>0 3 * * *</code> (todo dia às 3h), <code>*/15 * * * *</code> (a cada 15 min),
+          5-field cron expressions: <code>minute hour day month weekday</code>.
+          E.g.: <code>0 3 * * *</code> (daily at 3am), <code>*/15 * * * *</code> (every 15 min),
           <code>@daily</code>, <code>@hourly</code>.
         </p>
         <table class="table" id="jobs-table">
           <thead>
             <tr>
-              <th>Nome</th>
-              <th>Agendamento</th>
+              <th>Name</th>
+              <th>Schedule</th>
               <th>Timeout</th>
-              <th>Próxima execução</th>
+              <th>Next run</th>
               <th>Status</th>
               <th></th>
             </tr>
           </thead>
           <tbody id="jobs-body"></tbody>
         </table>
-        <p id="jobs-empty" class="empty hidden">Nenhum agendamento criado.</p>
+        <p id="jobs-empty" class="empty hidden">No schedules created.</p>
       </section>
 
 
@@ -261,9 +261,9 @@
           <h1>Registries</h1>
         </header>
         <p class="hint">
-          Credenciais para imagens de registries privados (ex.: <code>ghcr.io</code>).
-          O login é feito pelo próprio StackOps, dentro do container — um
-          <code>docker login</code> executado no host não vale aqui.
+          Credentials for images from private registries (e.g.: <code>ghcr.io</code>).
+          The login is performed by StackOps itself, inside the container — a
+          <code>docker login</code> run on the host does not apply here.
         </p>
         <form id="registry-form" class="registry-form">
           <div class="field">
@@ -271,58 +271,58 @@
             <input id="registry-host" placeholder="ghcr.io" autocomplete="off" required />
           </div>
           <div class="field">
-            <label for="registry-username">Usuário</label>
-            <input id="registry-username" placeholder="seu-usuario" autocomplete="username" required />
+            <label for="registry-username">Username</label>
+            <input id="registry-username" placeholder="your-username" autocomplete="username" required />
           </div>
           <div class="field">
-            <label for="registry-password">Senha / token</label>
-            <input id="registry-password" type="password" placeholder="token com read:packages"
+            <label for="registry-password">Password / token</label>
+            <input id="registry-password" type="password" placeholder="token with read:packages"
               autocomplete="new-password" required />
           </div>
-          <button type="submit" class="btn btn-primary">Salvar</button>
+          <button type="submit" class="btn btn-primary">Save</button>
         </form>
         <table class="table" id="registries-table">
           <thead>
             <tr>
               <th>Registry</th>
-              <th>Usuário</th>
-              <th>Atualizado em</th>
+              <th>Username</th>
+              <th>Updated</th>
               <th></th>
             </tr>
           </thead>
           <tbody id="registries-body"></tbody>
         </table>
-        <p id="registries-empty" class="empty hidden">Nenhum registry cadastrado.</p>
+        <p id="registries-empty" class="empty hidden">No registries configured.</p>
       </section>
-      <!-- Configurações -->
+      <!-- Settings -->
       <section id="view-settings" class="view hidden">
         <header class="view-header">
-          <h1>Configurações</h1>
+          <h1>Settings</h1>
         </header>
         <div class="tabs" role="tablist">
-          <button type="button" class="tab active" role="tab" data-tab="security" aria-selected="true">Senha</button>
-          <button type="button" class="tab" role="tab" data-tab="ip-rules" aria-selected="false">Allow list de IPs</button>
-          <button type="button" class="tab" role="tab" data-tab="about" aria-selected="false">Sobre</button>
+          <button type="button" class="tab active" role="tab" data-tab="security" aria-selected="true">Password</button>
+          <button type="button" class="tab" role="tab" data-tab="ip-rules" aria-selected="false">IP allow list</button>
+          <button type="button" class="tab" role="tab" data-tab="about" aria-selected="false">About</button>
         </div>
         <div class="tab-panel" data-panel="security" role="tabpanel">
           <form id="password-form" class="password-form">
             <div class="field">
-              <label for="pw-current">Senha atual</label>
+              <label for="pw-current">Current password</label>
               <input type="password" id="pw-current" autocomplete="current-password" required />
             </div>
             <div class="field">
-              <label for="pw-new">Nova senha</label>
+              <label for="pw-new">New password</label>
               <input type="password" id="pw-new" autocomplete="new-password" required />
             </div>
-            <button type="submit" class="btn btn-primary">Salvar</button>
+            <button type="submit" class="btn btn-primary">Save</button>
           </form>
         </div>
         <div class="tab-panel hidden" data-panel="ip-rules" role="tabpanel">
           <p class="hint">
-            Regras avaliadas de cima para baixo: a primeira regra que corresponder ao path e ao IP decide.
-            Paths sem regras ficam liberados; paths com regras negam IPs sem correspondência.
-            Use <code>*</code> no final para aplicar a um prefixo, por exemplo <code>/api/deploy*</code>;
-            sem <code>*</code>, o path é exato.
+            Rules are evaluated top to bottom: the first rule matching the path and IP decides.
+            Paths without rules are allowed; paths with rules deny IPs without a match.
+            Use <code>*</code> at the end to apply to a prefix, e.g. <code>/api/deploy*</code>;
+            without <code>*</code>, the path is exact.
           </p>
           <form id="ip-rule-form" class="ip-rule-form">
             <div class="field">
@@ -330,36 +330,36 @@
               <input type="text" id="ip-rule-path" placeholder="/api/deploy" required />
             </div>
             <div class="field">
-              <label for="ip-rule-cidr">IP ou CIDR</label>
+              <label for="ip-rule-cidr">IP or CIDR</label>
               <input type="text" id="ip-rule-cidr" placeholder="203.0.113.10/32" required />
             </div>
             <div class="field">
-              <label for="ip-rule-action">Ação</label>
+              <label for="ip-rule-action">Action</label>
               <select id="ip-rule-action">
-                <option value="allow">Permitir</option>
-                <option value="deny">Negar</option>
+                <option value="allow">Allow</option>
+                <option value="deny">Deny</option>
               </select>
             </div>
-            <button type="submit" class="btn">+ Adicionar regra</button>
+            <button type="submit" class="btn">+ Add rule</button>
           </form>
           <table class="table" id="ip-rules-table">
             <thead>
-              <tr><th>Ordem</th><th>Path</th><th>IP/CIDR</th><th>Ação</th><th></th></tr>
+              <tr><th>Order</th><th>Path</th><th>IP/CIDR</th><th>Action</th><th></th></tr>
             </thead>
             <tbody id="ip-rules-body"></tbody>
           </table>
           <p id="ip-rules-error" class="empty error-text hidden" role="alert"></p>
-          <p id="ip-rules-empty" class="empty hidden">Nenhuma regra configurada.</p>
-          <button type="button" class="btn btn-primary" id="btn-save-ip-rules">Salvar regras</button>
+          <p id="ip-rules-empty" class="empty hidden">No rules configured.</p>
+          <button type="button" class="btn btn-primary" id="btn-save-ip-rules">Save rules</button>
         </div>
         <div class="tab-panel hidden" data-panel="about" role="tabpanel">
-          <p class="hint">Versão: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>
+          <p class="hint">Version: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- Modal do terminal da stack -->
+  <!-- Stack terminal modal -->
   <div id="terminal-modal" class="modal hidden">
     <div class="modal-box">
       <header class="modal-header">
@@ -370,7 +370,7 @@
     </div>
   </div>
 
-  <!-- Modal de logs do container -->
+  <!-- Container logs modal -->
   <div id="logs-modal" class="modal hidden">
     <div class="modal-box modal-box-lg">
       <header class="modal-header">
@@ -386,14 +386,14 @@
     </div>
   </div>
 
-  <!-- Modal de agendamento (criar/editar) -->
+  <!-- Schedule modal (create/edit) -->
   <div id="job-modal" class="modal hidden">
     <div class="modal-box">
       <header class="modal-header">
-        <h2 id="job-modal-title">Novo agendamento</h2>
-        <div class="status-toggle" title="Ativa ou pausa este agendamento">
-          <span id="job-enabled-label" class="toggle-label active">Ativo</span>
-          <label class="switch" aria-label="Agendamento ativo">
+        <h2 id="job-modal-title">New schedule</h2>
+        <div class="status-toggle" title="Enables or pauses this schedule">
+          <span id="job-enabled-label" class="toggle-label active">Active</span>
+          <label class="switch" aria-label="Schedule active">
             <input type="checkbox" id="job-enabled" checked />
             <span class="slider"></span>
           </label>
@@ -402,34 +402,34 @@
       </header>
       <form id="job-form">
         <div class="field">
-          <label for="job-name">Nome</label>
-          <input type="text" id="job-name" placeholder="backup diário" required />
+          <label for="job-name">Name</label>
+          <input type="text" id="job-name" placeholder="daily backup" required />
         </div>
         <div class="field">
-          <label for="job-schedule">Expressão cron</label>
+          <label for="job-schedule">Cron expression</label>
           <input type="text" id="job-schedule" placeholder="0 3 * * *" required />
         </div>
         <div class="field">
-          <label for="job-command">Comando</label>
+          <label for="job-command">Command</label>
           <textarea id="job-command" class="command-input" placeholder="docker system prune -f" required></textarea>
         </div>
         <div class="field">
-          <label for="job-timeout">Timeout (segundos)</label>
+          <label for="job-timeout">Timeout (seconds)</label>
           <input type="number" id="job-timeout" min="1" step="1" value="60" required />
         </div>
         <div class="row">
-          <button type="submit" class="btn btn-primary">Salvar</button>
-          <button type="button" class="btn" id="btn-cancel-job">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+          <button type="button" class="btn" id="btn-cancel-job">Cancel</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Modal de execuções do job -->
+  <!-- Job runs modal -->
   <div id="runs-modal" class="modal hidden">
     <div class="modal-box modal-box-lg">
       <header class="modal-header">
-        <h2 id="runs-modal-title">Execuções</h2>
+        <h2 id="runs-modal-title">Runs</h2>
         <button class="btn btn-ghost" id="btn-close-runs">✕</button>
       </header>
       <div id="runs-list" class="runs-list"></div>

@@ -22,11 +22,11 @@
     const res = await fetch(url, opts);
     if (res.status === 401 && !url.startsWith("/api/auth/")) {
       showLogin();
-      throw new Error("sessão expirada");
+      throw new Error("session expired");
     }
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "erro " + res.status);
+    if (!res.ok) throw new Error(data.error || "error " + res.status);
     return data;
   }
 
@@ -86,14 +86,14 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = data.error || "falha no login";
+        errEl.textContent = data.error || "login failed";
         errEl.classList.remove("hidden");
         return;
       }
       $("#login-password").value = "";
       showApp(data.username);
     } catch (e) {
-      errEl.textContent = "erro de conexão";
+      errEl.textContent = "connection error";
       errEl.classList.remove("hidden");
     }
   }
@@ -110,7 +110,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = data.error || "token inválido";
+        errEl.textContent = data.error || "invalid token";
         errEl.classList.remove("hidden");
         return;
       }
@@ -120,7 +120,7 @@
       $("#setup-token-form").classList.add("hidden");
       $("#setup-password").focus();
     } catch (e) {
-      errEl.textContent = "erro de conexão";
+      errEl.textContent = "connection error";
       errEl.classList.remove("hidden");
     }
   }
@@ -140,7 +140,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = data.error || "não foi possível cadastrar a senha";
+        errEl.textContent = data.error || "could not set the password";
         errEl.classList.remove("hidden");
         return;
       }
@@ -149,7 +149,7 @@
       $("#setup-password").value = "";
       showApp(data.username);
     } catch (e) {
-      errEl.textContent = "erro de conexão";
+      errEl.textContent = "connection error";
       errEl.classList.remove("hidden");
     }
   }
@@ -168,7 +168,7 @@
       });
       $("#pw-current").value = "";
       $("#pw-new").value = "";
-      toast("Senha alterada");
+      toast("Password changed");
     } catch (e) {
       toast(e.message, "error");
     }
@@ -251,7 +251,7 @@
       $("#ip-rules-error").classList.add("hidden");
       renderIPRules();
     } catch (e) {
-      $("#ip-rules-error").textContent = "Não foi possível carregar as regras: " + e.message;
+      $("#ip-rules-error").textContent = "Could not load the rules: " + e.message;
       $("#ip-rules-error").classList.remove("hidden");
     }
   }
@@ -261,13 +261,13 @@
     body.innerHTML = ipRules.map((rule, index) =>
       '<tr><td>' + (index + 1) + '</td><td><code>' + esc(rule.path) + '</code></td>' +
       '<td><code>' + esc(rule.cidr) + '</code></td><td>' +
-      (rule.action === "allow" ? "Permitir" : "Negar") + '</td><td><div class="row">' +
+      (rule.action === "allow" ? "Allow" : "Deny") + '</td><td><div class="row">' +
       '<button type="button" class="btn btn-sm" data-ip-rule-up="' + index + '"' +
-      (savingIPRules || index === 0 ? " disabled" : "") + ' aria-label="Mover regra para cima">↑</button>' +
+      (savingIPRules || index === 0 ? " disabled" : "") + ' aria-label="Move rule up">↑</button>' +
       '<button type="button" class="btn btn-sm" data-ip-rule-down="' + index + '"' +
-      (savingIPRules || index === ipRules.length - 1 ? " disabled" : "") + ' aria-label="Mover regra para baixo">↓</button>' +
+      (savingIPRules || index === ipRules.length - 1 ? " disabled" : "") + ' aria-label="Move rule down">↓</button>' +
       '<button type="button" class="btn btn-sm btn-danger" data-ip-rule-delete="' + index + '"' +
-      (savingIPRules ? " disabled" : "") + '>Excluir</button>' +
+      (savingIPRules ? " disabled" : "") + '>Delete</button>' +
       '</div></td></tr>'
     ).join("");
     $("#ip-rules-empty").classList.toggle("hidden", ipRules.length > 0);
@@ -298,9 +298,9 @@
       ipRules = await api("PUT", "/api/ip-rules", ipRules);
       $("#ip-rules-error").classList.add("hidden");
       renderIPRules();
-      toast("Regras salvas");
+      toast("Rules saved");
     } catch (e) {
-      $("#ip-rules-error").textContent = "Não foi possível salvar as regras: " + e.message;
+      $("#ip-rules-error").textContent = "Could not save the rules: " + e.message;
       $("#ip-rules-error").classList.remove("hidden");
       toast(e.message, "error");
     } finally {
@@ -338,11 +338,11 @@
         .map(
           (s) => `
         <div class="card" data-name="${esc(s.name)}">
-          <h3>📦 ${esc(s.name)}<span class="stack-status-badge ${s.active ? "active" : "inactive"}">${s.active ? "ativa" : "inativa"}</span></h3>
-          <p>atualizada em ${esc(new Date(s.updated_at).toLocaleString("pt-BR"))}</p>
+          <h3>📦 ${esc(s.name)}<span class="stack-status-badge ${s.active ? "active" : "inactive"}">${s.active ? "active" : "inactive"}</span></h3>
+          <p>updated ${esc(new Date(s.updated_at).toLocaleString("en-US"))}</p>
           <div class="card-actions">
-            <button class="btn btn-sm" data-action="edit">Editar</button>
-            <button class="btn btn-sm btn-danger" data-action="delete">Excluir</button>
+            <button class="btn btn-sm" data-action="edit">Edit</button>
+            <button class="btn btn-sm btn-danger" data-action="delete">Delete</button>
           </div>
         </div>`
         )
@@ -365,10 +365,10 @@
   }
 
   async function deleteStack(name) {
-    if (!confirm('Excluir a stack "' + name + '"?\n\nSe ela estiver em execução, os containers serão parados antes da exclusão.')) return;
+    if (!confirm('Delete the stack "' + name + '"?\n\nIf it is running, its containers will be stopped before deletion.')) return;
     try {
       await api("DELETE", "/api/stacks/" + encodeURIComponent(name));
-      toast("Stack excluída");
+      toast("Stack deleted");
       loadStacks();
     } catch (e) {
       toast(e.message, "error");
@@ -386,11 +386,11 @@
       - proxy
     labels:
       - traefik.enable=true
-      - traefik.http.routers.minha-app.rule=Host(\`minha-app.exemplo.com.br\`)
-      - traefik.http.routers.minha-app.entrypoints=websecure
-      - traefik.http.routers.minha-app.tls=true
-      - traefik.http.routers.minha-app.tls.certresolver=letsencrypt
-      - traefik.http.services.minha-app.loadbalancer.server.port=80
+      - traefik.http.routers.my-app.rule=Host(\`my-app.example.com\`)
+      - traefik.http.routers.my-app.entrypoints=websecure
+      - traefik.http.routers.my-app.tls=true
+      - traefik.http.routers.my-app.tls.certresolver=letsencrypt
+      - traefik.http.services.my-app.loadbalancer.server.port=80
     logging:
       driver: json-file
       options:
@@ -423,7 +423,7 @@ networks:
       tabSize: 2,
       lineWrapping: false,
       styleActiveLine: true,
-      placeholder: "MINHA_VAR=valor\nOUTRA_VAR=outro-valor",
+      placeholder: "MY_VAR=value\nOTHER_VAR=other-value",
     });
   }
 
@@ -432,7 +432,7 @@ networks:
     ensureEditor();
     currentStack = name;
     if (!preserveTerminal) closeTerminalModal();
-    $("#editor-title").textContent = name ? "Stack: " + name : "Nova Stack";
+    $("#editor-title").textContent = name ? "Stack: " + name : "New Stack";
     setStackPath("");
     $("#field-name").classList.toggle("hidden", !!name);
     $("#btn-down").classList.toggle("hidden", !name);
@@ -466,7 +466,7 @@ networks:
   async function saveStack() {
     const name = currentStack || $("#stack-name").value.trim();
     if (!name) {
-      toast("Informe o nome da stack", "error");
+      toast("Enter the stack name", "error");
       return;
     }
     if (stackActionInProgress) return;
@@ -486,7 +486,7 @@ networks:
       setStackPath(saved.path);
       const editHash = "#/edit/" + encodeURIComponent(name);
       if (location.hash !== editHash) location.hash = editHash;
-      toast("Stack salva sem executar");
+      toast("Stack saved without running");
     } catch (e) {
       toast(e.message, "error");
     } finally {
@@ -499,7 +499,7 @@ networks:
   async function applyStack() {
     const name = currentStack || $("#stack-name").value.trim();
     if (!name) {
-      toast("Informe o nome da stack", "error");
+      toast("Enter the stack name", "error");
       return;
     }
     if (stackActionInProgress) return;
@@ -525,7 +525,7 @@ networks:
       await api("POST", "/api/stacks/" + encodeURIComponent(name) + "/up");
       startPolling(name);
     } catch (e) {
-      termLine("stderr", "erro: " + e.message);
+      termLine("stderr", "error: " + e.message);
       toast(e.message, "error");
     } finally {
       stackActionInProgress = false;
@@ -537,7 +537,7 @@ networks:
   function setStatusToggle(active) {
     $("#status-checkbox").checked = active;
     const label = $("#status-label");
-    label.textContent = active ? "Ativa" : "Inativa";
+    label.textContent = active ? "Active" : "Inactive";
     label.className = "toggle-label " + (active ? "active" : "inactive");
   }
 
@@ -547,7 +547,7 @@ networks:
     try {
       await api("PUT", "/api/stacks/" + encodeURIComponent(currentStack) + "/status", { active });
       setStatusToggle(active);
-      toast(active ? "Stack ativada" : "Stack desativada: deploys só atualizarão a imagem");
+      toast(active ? "Stack activated" : "Stack deactivated: deploys will only update the image");
     } catch (e) {
       $("#status-checkbox").checked = !active; // reverte em caso de erro
       toast(e.message, "error");
@@ -557,7 +557,7 @@ networks:
   async function renameStack() {
     if (!currentStack) return;
     const newName = prompt(
-      "Novo nome para a stack:\n\n(a stack deve estar parada — use Down antes, se estiver em execução)",
+      "New name for the stack:\n\n(the stack must be stopped — use Down first if it is running)",
       currentStack
     );
     if (!newName || newName.trim() === "" || newName.trim() === currentStack) return;
@@ -565,7 +565,7 @@ networks:
       await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/rename", {
         new_name: newName.trim(),
       });
-      toast("Stack renomeada para " + newName.trim());
+      toast("Stack renamed to " + newName.trim());
       currentStack = newName.trim();
       location.hash = "#/edit/" + encodeURIComponent(currentStack);
     } catch (e) {
@@ -575,26 +575,26 @@ networks:
 
   async function downStack() {
     if (!currentStack) return;
-    if (!confirm('Derrubar a stack "' + currentStack + '"? (docker compose down)')) return;
+    if (!confirm('Bring down the stack "' + currentStack + '"? (docker compose down)')) return;
     openTerminalModal("Terminal — down " + currentStack);
     try {
       await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/down");
       startPolling(currentStack);
     } catch (e) {
-      termLine("stderr", "erro: " + e.message);
+      termLine("stderr", "error: " + e.message);
       toast(e.message, "error");
     }
   }
 
   async function recreateStack() {
     if (!currentStack) return;
-    if (!confirm('Forçar a recriação da stack "' + currentStack + '"?\n\nOs containers serão derrubados e recriados do zero.')) return;
+    if (!confirm('Force recreation of the stack "' + currentStack + '"?\n\nThe containers will be brought down and recreated from scratch.')) return;
     openTerminalModal("Terminal — recriar " + currentStack);
     try {
       await api("POST", "/api/stacks/" + encodeURIComponent(currentStack) + "/recreate");
       startPolling(currentStack);
     } catch (e) {
-      termLine("stderr", "erro: " + e.message);
+      termLine("stderr", "error: " + e.message);
       toast(e.message, "error");
     }
   }
@@ -668,7 +668,7 @@ networks:
         (r) =>
           '<tr><td>' + esc(r.host) + "</td><td>" + esc(r.username) +
           "</td><td>" + esc(new Date(r.updated_at).toLocaleString("pt-BR")) +
-          '</td><td><button class="btn btn-sm btn-danger" data-host="' + esc(r.host) + '">Remover</button></td></tr>'
+          '</td><td><button class="btn btn-sm btn-danger" data-host="' + esc(r.host) + '">Remove</button></td></tr>'
       )
       .join("");
     $("#registries-empty").classList.toggle("hidden", regs.length > 0);
@@ -687,7 +687,7 @@ networks:
     try {
       await api("POST", "/api/registries", { host, username, password });
       $("#registry-password").value = "";
-      toast("Registry autenticado");
+      toast("Registry authenticated");
       renderRegistries(await api("GET", "/api/registries"));
     } catch (e) {
       toast(e.message, "error");
@@ -697,10 +697,10 @@ networks:
   }
 
   async function deleteRegistry(host) {
-    if (!confirm('Remover as credenciais de "' + host + '"?')) return;
+    if (!confirm('Remove the credentials for "' + host + '"?')) return;
     try {
       await api("DELETE", "/api/registries/" + encodeURIComponent(host));
-      toast("Registry removido");
+      toast("Registry removed");
       renderRegistries(await api("GET", "/api/registries"));
     } catch (e) {
       toast(e.message, "error");
@@ -762,8 +762,8 @@ networks:
       }
       $("#containers-error").classList.add("hidden");
       $("#containers-empty").textContent = containersFilter === "running"
-        ? "Nenhum container em execução."
-        : "Nenhum container encontrado.";
+        ? "No running containers."
+        : "No containers found.";
       $("#containers-empty").classList.toggle("hidden", containers.length > 0);
       body.innerHTML = containers.map((c) => {
         const running = c.state === "running";
@@ -802,7 +802,7 @@ networks:
         $("#containers-table").classList.add("hidden");
       }
       const errEl = $("#containers-error");
-      errEl.textContent = "Falha ao listar containers: " + e.message;
+      errEl.textContent = "Failed to list containers: " + e.message;
       errEl.classList.remove("hidden");
     } finally {
       // próximo ciclo só é agendado depois desta carga terminar e apenas se a
@@ -817,7 +817,7 @@ networks:
     btn.disabled = true;
     try {
       await api("POST", "/api/containers/" + encodeURIComponent(id) + "/restart");
-      toast("Container reiniciado");
+      toast("Container restarted");
       setTimeout(loadContainers, 1500);
     } catch (e) {
       toast(e.message, "error");
@@ -845,7 +845,7 @@ networks:
     closeLogsModal();
     $("#logs-modal-title").textContent = "Logs — " + name;
     const term = $("#container-logs");
-    term.innerHTML = '<div class="terminal-empty">conectando...</div>';
+    term.innerHTML = '<div class="terminal-empty">connecting...</div>';
     $("#logs-modal").classList.remove("hidden");
 
     // streaming em tempo real via SSE (docker logs -f), com reconexão
@@ -977,7 +977,7 @@ networks:
         if (session.closed || logsSource !== source) return;
         session.attempts = 0;
         if (first) {
-          term.innerHTML = '<div class="terminal-empty">aguardando logs...</div>';
+          term.innerHTML = '<div class="terminal-empty">waiting for logs...</div>';
         }
       };
 
@@ -999,7 +999,7 @@ networks:
 
       source.addEventListener("log-error", (ev) => {
         if (session.closed || logsSource !== source) return;
-        let message = "Não foi possível acompanhar os logs.";
+        let message = "Could not follow the logs.";
         try {
           message = JSON.parse(ev.data).message || message;
         } catch (e) { /* usa a mensagem padrão */ }
@@ -1013,13 +1013,13 @@ networks:
         source.close();
         logsSource = null;
         if (first) {
-          showStreamStatus("Não foi possível carregar os logs. Tente abrir novamente.");
+          showStreamStatus("Could not load the logs. Try opening them again.");
           return;
         }
         // queda no meio da transmissão: reconecta sozinho com backoff
         session.attempts += 1;
         const delay = Math.min(1000 * session.attempts, 5000);
-        showStreamStatus("Transmissão interrompida. Reconectando...");
+        showStreamStatus("Stream interrupted. Reconnecting...");
         session.timer = setTimeout(connect, delay);
       };
     }
@@ -1027,7 +1027,7 @@ networks:
     connect();
   }
 
-  // ---------- cron / agendamentos ----------
+  // ---------- cron / schedules ----------
   let editingJobId = null;
 
   async function loadJobs() {
@@ -1037,10 +1037,10 @@ networks:
       const body = $("#jobs-body");
       $("#jobs-empty").classList.toggle("hidden", jobs.length > 0);
       body.innerHTML = jobs.map((j) => {
-        const next = j.next_run ? new Date(j.next_run).toLocaleString("pt-BR") : "—";
+        const next = j.next_run ? new Date(j.next_run).toLocaleString("en-US") : "—";
         const status = j.enabled
-          ? '<span class="state-badge state-running">ativo</span>'
-          : '<span class="state-badge state-other">inativo</span>';
+          ? '<span class="state-badge state-running">active</span>'
+          : '<span class="state-badge state-other">inactive</span>';
         return "<tr>" +
           "<td><strong>" + esc(j.name) + "</strong></td>" +
           '<td><span class="metric">' + esc(j.schedule) + "</span></td>" +
@@ -1048,10 +1048,10 @@ networks:
           '<td><span class="metric">' + esc(next) + "</span></td>" +
           "<td>" + status + "</td>" +
           '<td class="row-actions">' +
-          '<button class="btn btn-sm" data-action="run" data-id="' + esc(j.id) + '">▶ Executar</button> ' +
-          '<button class="btn btn-sm" data-action="runs" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">Histórico</button> ' +
-          '<button class="btn btn-sm" data-action="edit" data-id="' + esc(j.id) + '">Editar</button> ' +
-          '<button class="btn btn-sm btn-danger" data-action="delete" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">Excluir</button>' +
+          '<button class="btn btn-sm" data-action="run" data-id="' + esc(j.id) + '">▶ Run</button> ' +
+          '<button class="btn btn-sm" data-action="runs" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">History</button> ' +
+          '<button class="btn btn-sm" data-action="edit" data-id="' + esc(j.id) + '">Edit</button> ' +
+          '<button class="btn btn-sm btn-danger" data-action="delete" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '">Delete</button>' +
           "</td></tr>";
       }).join("");
       body.querySelectorAll("button[data-action]").forEach((b) =>
@@ -1071,12 +1071,12 @@ networks:
 
   async function openJobModal(id) {
     editingJobId = id || null;
-    $("#job-modal-title").textContent = id ? "Editar agendamento" : "Novo agendamento";
+    $("#job-modal-title").textContent = id ? "Edit schedule" : "New schedule";
     if (id) {
       try {
         const jobs = await api("GET", "/api/cron");
         const j = jobs.find((x) => x.id === id);
-        if (!j) throw new Error("agendamento não encontrado");
+        if (!j) throw new Error("schedule not found");
         $("#job-name").value = j.name;
         $("#job-schedule").value = j.schedule;
         $("#job-command").value = j.command;
@@ -1099,7 +1099,7 @@ networks:
   function setJobEnabled(enabled) {
     $("#job-enabled").checked = enabled;
     const label = $("#job-enabled-label");
-    label.textContent = enabled ? "Ativo" : "Inativo";
+    label.textContent = enabled ? "Active" : "Inactive";
     label.className = "toggle-label " + (enabled ? "active" : "inactive");
   }
 
@@ -1120,10 +1120,10 @@ networks:
     try {
       if (editingJobId) {
         await api("PUT", "/api/cron/" + encodeURIComponent(editingJobId), payload);
-        toast("Agendamento atualizado");
+        toast("Schedule updated");
       } else {
         await api("POST", "/api/cron", payload);
-        toast("Agendamento criado");
+        toast("Schedule created");
       }
       closeJobModal();
       loadJobs();
@@ -1133,10 +1133,10 @@ networks:
   }
 
   async function deleteJob(id, name) {
-    if (!confirm('Excluir o agendamento "' + name + '"?')) return;
+    if (!confirm('Delete the schedule "' + name + '"?')) return;
     try {
       await api("DELETE", "/api/cron/" + encodeURIComponent(id));
-      toast("Agendamento excluído");
+      toast("Schedule deleted");
       loadJobs();
     } catch (e) {
       toast(e.message, "error");
@@ -1146,7 +1146,7 @@ networks:
   async function runJobNow(id) {
     try {
       await api("POST", "/api/cron/" + encodeURIComponent(id) + "/run");
-      toast("Execução iniciada");
+      toast("Run started");
       setTimeout(loadJobs, 1500);
     } catch (e) {
       toast(e.message, "error");
@@ -1154,30 +1154,30 @@ networks:
   }
 
   async function openRunsModal(id, name) {
-    $("#runs-modal-title").textContent = "Execuções — " + name;
-    $("#runs-list").innerHTML = '<div class="loading"><div class="spinner"></div><span>carregando...</span></div>';
+    $("#runs-modal-title").textContent = "Runs — " + name;
+    $("#runs-list").innerHTML = '<div class="loading"><div class="spinner"></div><span>loading...</span></div>';
     $("#runs-modal").classList.remove("hidden");
     try {
       const runs = await api("GET", "/api/cron/" + encodeURIComponent(id) + "/runs");
       const list = $("#runs-list");
       if (runs.length === 0) {
-        list.innerHTML = '<p class="empty">Nenhuma execução registrada.</p>';
+        list.innerHTML = '<p class="empty">No runs recorded.</p>';
         return;
       }
       list.innerHTML = runs.map((r) => {
         const dur = ((new Date(r.ended_at) - new Date(r.started_at)) / 1000).toFixed(1);
         const cls = r.success ? "ok" : "fail";
         let label;
-        if (r.success) label = "✔ sucesso";
+        if (r.success) label = "✔ success";
         else if (r.timed_out) label = "⏱ timeout";
-        else label = "✖ falha (exit " + r.exit_code + ")";
+        else label = "✖ failed (exit " + r.exit_code + ")";
         const out = r.output && r.output.trim() !== ""
           ? '<div class="run-output">' + esc(r.output) + "</div>"
-          : '<div class="run-output empty">(sem saída)</div>';
+          : '<div class="run-output empty">(no output)</div>';
         return '<div class="run-item">' +
           '<div class="run-header">' +
           '<span class="run-status ' + cls + '">' + label + "</span>" +
-          '<span class="run-time">' + esc(new Date(r.started_at).toLocaleString("pt-BR")) + " · " + dur + "s</span>" +
+          '<span class="run-time">' + esc(new Date(r.started_at).toLocaleString("en-US")) + " · " + dur + "s</span>" +
           "</div>" + out + "</div>";
       }).join("");
     } catch (e) {
@@ -1209,8 +1209,8 @@ networks:
       const tokens = await api("GET", "/api/stacks/" + encodeURIComponent(s.name) + "/tokens");
       tokens.forEach((t) =>
         rows.push(
-          '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("pt-BR")) +
-          '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revogar</button></td></tr>'
+          '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("en-US")) +
+          '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revoke</button></td></tr>'
         )
       );
     }
@@ -1224,7 +1224,7 @@ networks:
   async function createToken() {
     const name = $("#token-stack").value;
     if (!name) {
-      toast("Crie uma stack primeiro", "error");
+      toast("Create a stack first", "error");
       return;
     }
     try {
@@ -1239,10 +1239,10 @@ networks:
   }
 
   async function revokeToken(stackName, id) {
-    if (!confirm("Revogar este token?")) return;
+    if (!confirm("Revoke this token?")) return;
     try {
       await api("DELETE", "/api/stacks/" + encodeURIComponent(stackName) + "/tokens/" + encodeURIComponent(id));
-      toast("Token revogado");
+      toast("Token revoked");
       const stacks = await api("GET", "/api/stacks");
       await refreshTokensTable(stacks);
     } catch (e) {
@@ -1261,7 +1261,7 @@ networks:
   $("#status-checkbox").addEventListener("change", toggleStatus);
   $("#btn-new-token").addEventListener("click", createToken);
   $("#btn-copy-token").addEventListener("click", () => {
-    navigator.clipboard.writeText($("#new-token-value").textContent).then(() => toast("Token copiado"));
+    navigator.clipboard.writeText($("#new-token-value").textContent).then(() => toast("Token copied"));
   });
   $("#login-form").addEventListener("submit", doLogin);
   $("#setup-token-form").addEventListener("submit", validateSetupToken);

@@ -24,7 +24,7 @@ func CheckPassword(hash, password string) bool {
 }
 
 // ErrInvalidCredentials indica falha de autenticação.
-var ErrInvalidCredentials = errors.New("usuário ou senha inválidos")
+var ErrInvalidCredentials = errors.New("invalid username or password")
 
 // Login autentica um usuário e retorna o registro.
 func Login(st *store.Store, username, password string) (store.User, error) {

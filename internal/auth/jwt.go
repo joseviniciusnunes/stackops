@@ -24,7 +24,7 @@ const SessionCookie = "stackops_session"
 const sessionTTL = 7 * 24 * time.Hour
 
 // ErrInvalidToken indica token ausente, malformado, adulterado ou expirado.
-var ErrInvalidToken = errors.New("token de sessão inválido ou expirado")
+var ErrInvalidToken = errors.New("invalid or expired session token")
 
 // claims são os dados carregados no JWT.
 type claims struct {

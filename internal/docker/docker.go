@@ -37,7 +37,7 @@ var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 // ValidateID valida o identificador do container.
 func ValidateID(id string) error {
 	if !idPattern.MatchString(id) {
-		return fmt.Errorf("identificador de container inválido")
+		return fmt.Errorf("invalid container identifier")
 	}
 	return nil
 }
@@ -63,9 +63,9 @@ func output(ctx context.Context, args ...string) ([]byte, error) {
 			return nil, err
 		}
 		if strings.Contains(msg, "permission denied") {
-			msg += "\n(o processo não tem acesso ao socket do docker: no container, confirme que " +
-				"/var/run/docker.sock está montado; rodando direto no host, adicione seu usuário ao " +
-				"grupo docker com `sudo usermod -aG docker $USER` e faça login novamente)"
+			msg += "\n(the process has no access to the docker socket: in the container, make sure " +
+				"/var/run/docker.sock is mounted; running directly on the host, add your user to the " +
+				"docker group with `sudo usermod -aG docker $USER` and log in again)"
 		}
 		return nil, errors.New(msg)
 	}

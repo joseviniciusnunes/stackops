@@ -335,7 +335,7 @@ func (w *responseRecorder) Flush() {
 func (w *responseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	hijacker, ok := w.ResponseWriter.(http.Hijacker)
 	if !ok {
-		return nil, nil, errors.New("HTTP hijacking não suportado")
+		return nil, nil, errors.New("HTTP hijacking not supported")
 	}
 	return hijacker.Hijack()
 }

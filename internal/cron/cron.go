@@ -38,7 +38,7 @@ func Timeout(j store.Job) time.Duration {
 // ValidateTimeout verifica se o timeout informado é válido (obrigatório e > 0).
 func ValidateTimeout(seconds int) error {
 	if seconds <= 0 {
-		return errors.New("timeout é obrigatório e deve ser maior que zero")
+		return errors.New("timeout is required and must be greater than zero")
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (s *Scheduler) Stop() context.Context { return s.cron.Stop() }
 // Validate verifica se a expressão cron é válida.
 func Validate(schedule string) error {
 	if _, err := cron.ParseStandard(schedule); err != nil {
-		return fmt.Errorf("expressão cron inválida: %w", err)
+		return fmt.Errorf("invalid cron expression: %w", err)
 	}
 	return nil
 }
@@ -195,7 +195,7 @@ func (s *Scheduler) RunNow(id string) error {
 	_, ok := s.jobs[id]
 	s.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("job não encontrado")
+		return fmt.Errorf("job not found")
 	}
 	go s.execute(id)
 	return nil

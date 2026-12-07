@@ -40,7 +40,7 @@ type Store struct {
 // New cria o store no diretório informado, criando-o se necessário.
 func New(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("criando diretório de histórico: %w", err)
+		return nil, fmt.Errorf("creating history directory: %w", err)
 	}
 	return &Store{dir: dir}, nil
 }
@@ -49,14 +49,14 @@ func New(dir string) (*Store, error) {
 func (s *Store) Append(run Run) error {
 	dir := s.jobDir(run.JobID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("criando diretório do job: %w", err)
+		return fmt.Errorf("creating job directory: %w", err)
 	}
 	data, err := json.Marshal(run)
 	if err != nil {
-		return fmt.Errorf("serializando execução: %w", err)
+		return fmt.Errorf("serializing run: %w", err)
 	}
 	if err := os.WriteFile(s.uniquePath(dir, run.StartedAt), data, 0o644); err != nil {
-		return fmt.Errorf("gravando execução: %w", err)
+		return fmt.Errorf("writing run: %w", err)
 	}
 	return s.prune(dir)
 }
@@ -69,7 +69,7 @@ func (s *Store) List(jobID string) ([]Run, error) {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("lendo histórico: %w", err)
+		return nil, fmt.Errorf("reading history: %w", err)
 	}
 	runs := make([]Run, 0, len(entries))
 	for _, e := range entries {
@@ -93,7 +93,7 @@ func (s *Store) List(jobID string) ([]Run, error) {
 // Delete remove o histórico de um job.
 func (s *Store) Delete(jobID string) error {
 	if err := os.RemoveAll(s.jobDir(jobID)); err != nil {
-		return fmt.Errorf("removendo histórico: %w", err)
+		return fmt.Errorf("removing history: %w", err)
 	}
 	return nil
 }
@@ -120,7 +120,7 @@ func (s *Store) uniquePath(dir string, startedAt time.Time) string {
 func (s *Store) prune(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("lendo histórico: %w", err)
+		return fmt.Errorf("reading history: %w", err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -134,7 +134,7 @@ func (s *Store) prune(dir string) error {
 	sort.Strings(names)
 	for _, name := range names[:len(names)-MaxRuns] {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			return fmt.Errorf("removendo execução antiga: %w", err)
+			return fmt.Errorf("removing old run: %w", err)
 		}
 	}
 	return nil

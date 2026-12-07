@@ -25,7 +25,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // ValidateName valida o nome da stack.
 func ValidateName(name string) error {
 	if !namePattern.MatchString(name) {
-		return fmt.Errorf("nome inválido: use letras minúsculas, números, '-' e '_' (ex.: minha-app)")
+		return fmt.Errorf("invalid name: use lowercase letters, numbers, '-' and '_' (e.g.: my-app)")
 	}
 	return nil
 }
@@ -39,7 +39,7 @@ type Manager struct {
 // NewManager cria o gerenciador garantindo que o diretório de stacks exista.
 func NewManager(stacksDir string) (*Manager, error) {
 	if err := os.MkdirAll(stacksDir, 0o755); err != nil {
-		return nil, fmt.Errorf("criar diretório de stacks: %w", err)
+		return nil, fmt.Errorf("creating stacks directory: %w", err)
 	}
 	return &Manager{stacksDir: stacksDir}, nil
 }
@@ -67,7 +67,7 @@ func (m *Manager) WriteCompose(name, content string) error {
 	}
 	dir := m.StackPath(name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("criar diretório da stack: %w", err)
+		return fmt.Errorf("creating stack directory: %w", err)
 	}
 	if err := os.WriteFile(m.ComposePath(name), []byte(content), 0o644); err != nil {
 		return fmt.Errorf("gravar compose: %w", err)
@@ -89,7 +89,7 @@ func (m *Manager) WriteEnv(name, content string) error {
 	}
 	dir := m.StackPath(name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("criar diretório da stack: %w", err)
+		return fmt.Errorf("creating stack directory: %w", err)
 	}
 	if err := os.WriteFile(m.EnvPath(name), []byte(content), 0o600); err != nil {
 		return fmt.Errorf("gravar stack.env: %w", err)
@@ -108,10 +108,10 @@ func (m *Manager) RenameComposeDir(oldName, newName string) error {
 	oldDir := filepath.Join(m.stacksDir, oldName)
 	newDir := filepath.Join(m.stacksDir, newName)
 	if _, err := os.Stat(newDir); err == nil {
-		return fmt.Errorf("já existe uma stack com o nome %q", newName)
+		return fmt.Errorf("a stack named %q already exists", newName)
 	}
 	if err := os.Rename(oldDir, newDir); err != nil {
-		return fmt.Errorf("renomear diretório da stack: %w", err)
+		return fmt.Errorf("renaming stack directory: %w", err)
 	}
 	return nil
 }
@@ -165,7 +165,7 @@ func (m *Manager) ValidateCompose(ctx context.Context, name string) error {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("compose inválido: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("invalid compose: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -280,7 +280,7 @@ func (m *Manager) Start(rn *Runner, name string, op Operation) (*Run, error) {
 	rn.mu.Lock()
 	if existing, ok := rn.runs[name]; ok && existing.Status().Running {
 		rn.mu.Unlock()
-		return nil, errors.New("já existe uma operação em andamento para esta stack")
+		return nil, errors.New("an operation is already in progress for this stack")
 	}
 	run := &Run{status: RunStatus{Op: op, Running: true, ExitCode: -1, StartedAt: time.Now()}}
 	rn.runs[name] = run
@@ -299,7 +299,7 @@ func (m *Manager) StartSync(rn *Runner, name string, op Operation) (*Run, error)
 	rn.mu.Lock()
 	if existing, ok := rn.runs[name]; ok && existing.Status().Running {
 		rn.mu.Unlock()
-		return nil, errors.New("já existe uma operação em andamento para esta stack")
+		return nil, errors.New("an operation is already in progress for this stack")
 	}
 	run := &Run{status: RunStatus{Op: op, Running: true, ExitCode: -1, StartedAt: time.Now()}}
 	rn.runs[name] = run
@@ -359,7 +359,7 @@ func (m *Manager) execute(name string, op Operation, run *Run) {
 		code, err := m.runCommand(run, args)
 		if err != nil || code != 0 {
 			if err == nil {
-				err = fmt.Errorf("comando finalizou com código %d", code)
+				err = fmt.Errorf("command finished with exit code %d", code)
 			}
 			run.append("system", "erro: "+err.Error())
 			run.finish(code, err)

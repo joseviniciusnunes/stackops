@@ -52,15 +52,15 @@ func Run(cfg Config) error {
 
 	u, err := user.Lookup(cfg.User)
 	if err != nil {
-		return fmt.Errorf("usuário %q não encontrado: %w", cfg.User, err)
+		return fmt.Errorf("user %q not found: %w", cfg.User, err)
 	}
 	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
-		return fmt.Errorf("uid inválido para %q: %w", cfg.User, err)
+		return fmt.Errorf("invalid uid for %q: %w", cfg.User, err)
 	}
 	gid, err := strconv.Atoi(u.Gid)
 	if err != nil {
-		return fmt.Errorf("gid inválido para %q: %w", cfg.User, err)
+		return fmt.Errorf("invalid gid for %q: %w", cfg.User, err)
 	}
 
 	// 1) alinha o dono do usuário com o dono de /data, para poder gravar nele
@@ -161,7 +161,7 @@ func ensureGroup(gid int) (string, error) {
 func groupIDs(name string, primaryGID int) ([]uint32, error) {
 	u, err := user.Lookup(name)
 	if err != nil {
-		return nil, fmt.Errorf("relendo usuário %q: %w", name, err)
+		return nil, fmt.Errorf("re-reading user %q: %w", name, err)
 	}
 	ids, err := u.GroupIds()
 	if err != nil {

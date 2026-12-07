@@ -110,9 +110,9 @@ func decodeJSON(r *http.Request, v any) error {
 func storeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "stack não encontrada")
+		writeError(w, http.StatusNotFound, "stack not found")
 	case errors.Is(err, store.ErrConflict):
-		writeError(w, http.StatusConflict, "registro já existe")
+		writeError(w, http.StatusConflict, "record already exists")
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
@@ -155,11 +155,11 @@ func (s *Server) validSetupToken(token string) bool {
 func (s *Server) validateSetupToken(w http.ResponseWriter, r *http.Request) {
 	var req setupTokenRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if !s.validSetupToken(req.Token) {
-		writeError(w, http.StatusUnauthorized, "token inválido ou configuração já concluída")
+		writeError(w, http.StatusUnauthorized, "invalid token or setup already completed")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -173,15 +173,15 @@ type setupAdminRequest struct {
 func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	var req setupAdminRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if !s.validSetupToken(req.Token) {
-		writeError(w, http.StatusUnauthorized, "token inválido ou configuração já concluída")
+		writeError(w, http.StatusUnauthorized, "invalid token or setup already completed")
 		return
 	}
 	if len(req.Password) < 4 {
-		writeError(w, http.StatusBadRequest, "a senha deve ter ao menos 4 caracteres")
+		writeError(w, http.StatusBadRequest, "the password must be at least 4 characters")
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)
@@ -192,7 +192,7 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	user := store.User{Username: "admin", PasswordHash: hash, CreatedAt: time.Now().UTC()}
 	if err := s.Store.AddUser(user); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, http.StatusConflict, "a configuração inicial já foi concluída")
+			writeError(w, http.StatusConflict, "initial setup already completed")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -222,7 +222,7 @@ type loginRequest struct {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	u, err := auth.Login(s.Store, strings.TrimSpace(req.Username), req.Password)
@@ -261,7 +261,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	username, ok := auth.UsernameFromRequest(s.JWTSecret, s.Store, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "não autenticado")
+		writeError(w, http.StatusUnauthorized, "not authenticated")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"username": username})
@@ -275,20 +275,20 @@ type passwordRequest struct {
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	username, ok := auth.UsernameFromRequest(s.JWTSecret, s.Store, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "não autenticado")
+		writeError(w, http.StatusUnauthorized, "not authenticated")
 		return
 	}
 	var req passwordRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if len(req.NewPassword) < 4 {
-		writeError(w, http.StatusBadRequest, "a nova senha deve ter ao menos 4 caracteres")
+		writeError(w, http.StatusBadRequest, "the new password must be at least 4 characters")
 		return
 	}
 	if _, err := auth.Login(s.Store, username, req.CurrentPassword); err != nil {
-		writeError(w, http.StatusUnauthorized, "senha atual incorreta")
+		writeError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
 	hash, err := auth.HashPassword(req.NewPassword)
@@ -310,16 +310,16 @@ func (s *Server) listIPRules(w http.ResponseWriter, r *http.Request) {
 func (s *Server) replaceIPRules(w http.ResponseWriter, r *http.Request) {
 	var rules []ipfilter.Rule
 	if err := decodeJSON(r, &rules); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if len(rules) > 500 {
-		writeError(w, http.StatusBadRequest, "o limite é de 500 regras")
+		writeError(w, http.StatusBadRequest, "the limit is 500 rules")
 		return
 	}
 	for i, rule := range rules {
 		if err := ipfilter.Validate(rule); err != nil {
-			writeError(w, http.StatusBadRequest, "regra "+strconv.Itoa(i+1)+": "+err.Error())
+			writeError(w, http.StatusBadRequest, "rule "+strconv.Itoa(i+1)+": "+err.Error())
 			return
 		}
 	}
@@ -382,7 +382,7 @@ func (s *Server) getStack(w http.ResponseWriter, r *http.Request) {
 func (s *Server) upsert(w http.ResponseWriter, r *http.Request, name string) {
 	var req stackRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if name == "" {
@@ -393,7 +393,7 @@ func (s *Server) upsert(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	if strings.TrimSpace(req.Content) == "" {
-		writeError(w, http.StatusBadRequest, "conteúdo do compose é obrigatório")
+		writeError(w, http.StatusBadRequest, "compose content is required")
 		return
 	}
 	if err := s.Manager.WriteCompose(name, req.Content); err != nil {
@@ -432,7 +432,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 	oldName := r.PathValue("name")
 	var req renameRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	newName := strings.TrimSpace(req.NewName)
@@ -441,7 +441,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if newName == oldName {
-		writeError(w, http.StatusBadRequest, "o novo nome é igual ao atual")
+		writeError(w, http.StatusBadRequest, "the new name is the same as the current one")
 		return
 	}
 	if _, err := s.Store.GetStack(oldName); err != nil {
@@ -449,7 +449,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if run, ok := s.Runner.Get(oldName); ok && run.Status().Running {
-		writeError(w, http.StatusConflict, "há uma operação em andamento para esta stack")
+		writeError(w, http.StatusConflict, "there is an operation in progress for this stack")
 		return
 	}
 	// a stack deve estar parada: renomear muda o nome do projeto compose,
@@ -460,7 +460,7 @@ func (s *Server) renameStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if running {
-		writeError(w, http.StatusConflict, "a stack está em execução: pare a stack (down) antes de renomear")
+		writeError(w, http.StatusConflict, "the stack is running: bring it down before renaming")
 		return
 	}
 	if err := s.Manager.RenameComposeDir(oldName, newName); err != nil {
@@ -484,7 +484,7 @@ func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if run, ok := s.Runner.Get(name); ok && run.Status().Running {
-		writeError(w, http.StatusConflict, "há uma operação em andamento para esta stack")
+		writeError(w, http.StatusConflict, "there is an operation in progress for this stack")
 		return
 	}
 	// se a stack estiver em execução, para todos os containers antes de excluir
@@ -495,7 +495,7 @@ func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
 	}
 	if running {
 		if err := s.Manager.DownSync(name); err != nil {
-			writeError(w, http.StatusInternalServerError, "falha ao parar a stack: "+err.Error())
+			writeError(w, http.StatusInternalServerError, "failed to stop the stack: "+err.Error())
 			return
 		}
 	}
@@ -538,7 +538,7 @@ func (s *Server) upStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !st.Active {
-		writeError(w, http.StatusConflict, "a stack está inativa: ative-a antes de subir os containers")
+		writeError(w, http.StatusConflict, "the stack is inactive: activate it before starting the containers")
 		return
 	}
 	s.startOp(w, r, stack.OpUp)
@@ -556,7 +556,7 @@ func (s *Server) recreateStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !st.Active {
-		writeError(w, http.StatusConflict, "a stack está inativa: ative-a antes de recriar os containers")
+		writeError(w, http.StatusConflict, "the stack is inactive: activate it before recreating the containers")
 		return
 	}
 	s.startOp(w, r, stack.OpRecreate)
@@ -570,7 +570,7 @@ func (s *Server) setStackStatus(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req statusRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if _, err := s.Store.GetStack(name); err != nil {
@@ -581,7 +581,7 @@ func (s *Server) setStackStatus(w http.ResponseWriter, r *http.Request) {
 	// rodando deixaria a stack em execução sem possibilidade de gerenciá-la
 	if !req.Active {
 		if run, ok := s.Runner.Get(name); ok && run.Status().Running {
-			writeError(w, http.StatusConflict, "há uma operação em andamento para esta stack")
+			writeError(w, http.StatusConflict, "there is an operation in progress for this stack")
 			return
 		}
 		running, err := s.Manager.IsRunning(name)
@@ -590,7 +590,7 @@ func (s *Server) setStackStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if running {
-			writeError(w, http.StatusConflict, "a stack está em execução: pare a stack (down) antes de inativar")
+			writeError(w, http.StatusConflict, "the stack is running: bring it down before deactivating")
 			return
 		}
 	}
@@ -735,7 +735,7 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request, id 
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming não suportado")
+		writeError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 
@@ -940,7 +940,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	var req jobRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if err := validateJob(req); err != nil {
@@ -975,7 +975,7 @@ func (s *Server) updateJob(w http.ResponseWriter, r *http.Request) {
 	}
 	var req jobRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	if err := validateJob(req); err != nil {
@@ -1030,10 +1030,10 @@ func (s *Server) jobRuns(w http.ResponseWriter, r *http.Request) {
 
 func validateJob(req jobRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
-		return errors.New("nome é obrigatório")
+		return errors.New("name is required")
 	}
 	if strings.TrimSpace(req.Command) == "" {
-		return errors.New("comando é obrigatório")
+		return errors.New("command is required")
 	}
 	if err := cron.ValidateTimeout(req.TimeoutSeconds); err != nil {
 		return err
@@ -1079,7 +1079,7 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.Header.Get("x-api-key")
 	name, ok := auth.ResolveStack(s.Store, apiKey)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "token inválido ou ausente")
+		writeError(w, http.StatusUnauthorized, "invalid or missing token")
 		return
 	}
 	st, err := s.Store.GetStack(name)
@@ -1100,7 +1100,7 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming não suportado")
+		writeError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -1177,7 +1177,7 @@ func (s *Server) listRegistries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createRegistry(w http.ResponseWriter, r *http.Request) {
 	var req registryRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON inválido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 	host := strings.TrimSpace(req.Host)
@@ -1186,15 +1186,15 @@ func (s *Server) createRegistry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Username) == "" {
-		writeError(w, http.StatusBadRequest, "informe o usuário do registry")
+		writeError(w, http.StatusBadRequest, "provide the registry username")
 		return
 	}
 	if req.Password == "" {
-		writeError(w, http.StatusBadRequest, "informe a senha ou token do registry")
+		writeError(w, http.StatusBadRequest, "provide the registry password or token")
 		return
 	}
 	if s.DockerConfigDir == "" {
-		writeError(w, http.StatusInternalServerError, "config do docker não configurado")
+		writeError(w, http.StatusInternalServerError, "docker config not configured")
 		return
 	}
 	if err := registry.Login(s.DockerConfigDir, host, req.Username, req.Password); err != nil {
