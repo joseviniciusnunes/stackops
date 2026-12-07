@@ -47,11 +47,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
       # login em registries privados fica neste diretório (persistido em /data)
       DOCKER_CONFIG: /data/docker-config
+      # raiz do host montada em /host (somente leitura) para medir o disco inteiro
+      HOST_ROOT: /host
     volumes:
       # socket do docker para criar/gerenciar as stacks
       - /var/run/docker.sock:/var/run/docker.sock
       # banco yaml + arquivos compose das stacks
       - ./data:/data
+      # raiz do host (somente leitura) para medir o uso de disco do host inteiro
+      - /:/host:ro
     expose:
       - "8080"
     labels:

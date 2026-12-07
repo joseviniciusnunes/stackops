@@ -398,10 +398,16 @@ type DiskUsage struct {
 	Path        string  `json:"path"`
 }
 
-// HostDiskUsage retorna o uso de disco do sistema de arquivos que contém o
-// diretório de dados do Docker (onde ficam imagens, volumes e containers).
-func HostDiskUsage() (DiskUsage, error) {
-	path := dockerRootDir()
+// HostDiskUsage retorna o uso de disco do filesystem raiz do host.
+//
+// hostRoot é o ponto de montagem da raiz do host dentro do container (ex.:
+// /host). Quando vazio (execução local, fora de container), mede o filesystem
+// que contém o diretório de dados do Docker.
+func HostDiskUsage(hostRoot, fallback string) (DiskUsage, error) {
+	path := hostRoot
+	if path == "" {
+		path = dockerRootDir(fallback)
+	}
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return DiskUsage{}, fmt.Errorf("statfs %s: %w", path, err)
@@ -418,17 +424,21 @@ func HostDiskUsage() (DiskUsage, error) {
 }
 
 // dockerRootDir descobre o diretório de dados do Docker; em caso de falha,
-// usa /var/lib/docker, o padrão da maioria das instalações.
-func dockerRootDir() string {
+// usa o fallback informado (ou /var/lib/docker, o padrão da maioria das
+// instalações).
+func dockerRootDir(fallback string) string {
+	if fallback == "" {
+		fallback = "/var/lib/docker"
+	}
 	ctx, cancel := dockerTimeout()
 	defer cancel()
 	out, err := output(ctx, "info", "--format", "{{.DockerRootDir}}")
 	if err != nil {
-		return "/var/lib/docker"
+		return fallback
 	}
 	dir := strings.TrimSpace(string(out))
 	if dir == "" {
-		return "/var/lib/docker"
+		return fallback
 	}
 	return dir
 }

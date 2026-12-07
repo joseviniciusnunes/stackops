@@ -91,6 +91,8 @@ func main() {
 
 	apiServer := api.NewServer(st, manager, runner, scheduler, jwtSecret)
 	apiServer.DockerConfigDir = cfg.DockerConfigDir
+	apiServer.DataDir = cfg.DataDir
+	apiServer.HostRoot = cfg.HostRoot
 	apiServer.SetupToken = setupToken
 
 	mux := http.NewServeMux()

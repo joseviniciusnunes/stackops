@@ -30,6 +30,14 @@ type Server struct {
 	SetupToken string
 	// DockerConfigDir é o DOCKER_CONFIG usado no login dos registries.
 	DockerConfigDir string
+	// DataDir é o diretório de dados da aplicação, usado como fallback para
+	// medir o uso de disco do host quando o diretório do Docker não é
+	// acessível dentro do container.
+	DataDir string
+	// HostRoot é o ponto de montagem da raiz do host dentro do container
+	// (ex.: /host). Quando vazio, o uso de disco é medido no diretório de
+	// dados do Docker.
+	HostRoot string
 }
 
 // NewServer cria o servidor da API.
@@ -714,7 +722,7 @@ func (s *Server) listVolumes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) diskUsage(w http.ResponseWriter, r *http.Request) {
-	usage, err := docker.HostDiskUsage()
+	usage, err := docker.HostDiskUsage(s.HostRoot, s.DataDir)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -253,10 +253,8 @@ func TestComposeProject(t *testing.T) {
 }
 
 func TestHostDiskUsage(t *testing.T) {
-	// dockerRootDir cai no default quando o docker info falha
-	fakeCommand(t, "", "docker indisponível", 1)
-
-	usage, err := HostDiskUsage()
+	// com hostRoot, mede o filesystem da raiz do host
+	usage, err := HostDiskUsage("/", "")
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
@@ -272,19 +270,44 @@ func TestHostDiskUsage(t *testing.T) {
 	if usage.UsedPercent <= 0 || usage.UsedPercent > 100 {
 		t.Errorf("percentual fora do intervalo: %v", usage.UsedPercent)
 	}
-	if usage.Path != "/var/lib/docker" {
-		t.Errorf("path deveria ser o default, veio %q", usage.Path)
+	if usage.Path != "/" {
+		t.Errorf("path deveria ser a raiz do host, veio %q", usage.Path)
+	}
+}
+
+func TestHostDiskUsageSemHostRoot(t *testing.T) {
+	// sem hostRoot, cai no dockerRootDir; docker info falhando usa o fallback
+	fakeCommand(t, "", "docker indisponível", 1)
+	fallback := t.TempDir()
+
+	usage, err := HostDiskUsage("", fallback)
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if usage.Total <= 0 {
+		t.Errorf("total deveria ser positivo, veio %d", usage.Total)
+	}
+	if usage.Path != fallback {
+		t.Errorf("path deveria ser o fallback, veio %q", usage.Path)
 	}
 }
 
 func TestDockerRootDir(t *testing.T) {
+	// docker info OK: usa o caminho retornado
 	fakeCommand(t, "/var/lib/docker\n", "", 0)
-	if got := dockerRootDir(); got != "/var/lib/docker" {
+	if got := dockerRootDir("/data"); got != "/var/lib/docker" {
 		t.Errorf("dockerRootDir() = %q", got)
 	}
 
+	// docker info falhando cai no fallback
 	fakeCommand(t, "", "erro", 1)
-	if got := dockerRootDir(); got != "/var/lib/docker" {
-		t.Errorf("dockerRootDir() deveria cair no default, veio %q", got)
+	if got := dockerRootDir("/data"); got != "/data" {
+		t.Errorf("dockerRootDir() deveria cair no fallback, veio %q", got)
+	}
+
+	// sem fallback, usa o default
+	fakeCommand(t, "", "erro", 1)
+	if got := dockerRootDir(""); got != "/var/lib/docker" {
+		t.Errorf("dockerRootDir() sem fallback deveria usar o default, veio %q", got)
 	}
 }

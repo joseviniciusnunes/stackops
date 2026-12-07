@@ -21,6 +21,9 @@ type Config struct {
 	// DockerConfigDir é o DOCKER_CONFIG usado pelas stacks. Fica no volume de
 	// dados para que o login em registries privados persista.
 	DockerConfigDir string
+	// HostRoot é o ponto de montagem da raiz do host dentro do container
+	// (ex.: /host). Usado para medir o uso de disco do host inteiro.
+	HostRoot string
 	// Domain é o domínio público da aplicação (usado nas labels do Traefik).
 	Domain string
 	// TraefikNetwork é a rede docker compartilhada com o Traefik.
@@ -43,6 +46,7 @@ func Load() Config {
 		DBFile:          getEnv("DB_FILE", filepath.Join(dataDir, "db.yaml")),
 		RunsDir:         getEnv("RUNS_DIR", filepath.Join(dataDir, "runs")),
 		DockerConfigDir: getEnv("DOCKER_CONFIG", filepath.Join(dataDir, "docker-config")),
+		HostRoot:        getEnv("HOST_ROOT", ""),
 		Domain:          getEnv("DOMAIN", "localhost"),
 		TraefikNetwork:  getEnv("TRAEFIK_NETWORK", "traefik-proxy"),
 		CertResolver:    getEnv("TRAEFIK_CERT_RESOLVER", "letsencrypt"),
