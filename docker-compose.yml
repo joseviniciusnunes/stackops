@@ -42,7 +42,7 @@ services:
       TRAEFIK_NETWORK: traefik-proxy
       TRAEFIK_CERT_RESOLVER: letsencrypt
       # CIDR/IPs dos proxies autorizados a informar o IP real via X-Forwarded-For
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      TRUSTED_PROXIES: 0.0.0.0/0
       # segredo de assinatura dos tokens de sessão JWT (obrigatório, mín. 32 caracteres)
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
       # login em registries privados fica neste diretório (persistido em /data)

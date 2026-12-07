@@ -242,6 +242,119 @@ body {
     overflow: hidden;
     margin-bottom: 16px;
 }
+.editor-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.editor-toolbar-hint {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-left: auto;
+}
+.find-replace {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-panel);
+}
+.fr-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.fr-row input {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+}
+.fr-row input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+.fr-count {
+    font-size: 12px;
+    color: var(--text-dim);
+    min-width: 48px;
+    text-align: center;
+}
+.cm-find-match {
+    background: rgba(255, 200, 0, 0.35);
+    border-radius: 2px;
+}
+.env-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+/* mascaramento do valor de env sem usar type=password (evita autofill) */
+.env-masked {
+    -webkit-text-security: disc;
+    text-security: disc;
+}
+.chip-remove {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 50%;
+}
+.chip-remove:hover {
+    color: var(--danger);
+    background: var(--bg-hover);
+}
+.env-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 560px;
+    margin-bottom: 12px;
+}
+.env-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.env-row .env-key {
+    flex: 1;
+    max-width: 200px;
+}
+.env-row .env-value {
+    flex: 2;
+}
+.env-row input {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    min-width: 0;
+}
+.env-row input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+.env-reveal {
+    color: var(--text-dim);
+}
+.env-reveal:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+}
 .CodeMirror {
     height: 380px;
     font-family: var(--mono);

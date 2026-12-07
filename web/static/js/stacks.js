@@ -3,6 +3,7 @@ import { state } from "./state.js";
 import { $, esc, toast } from "./utils.js";
 import { api } from "./api.js";
 import { showView } from "./router.js";
+import { initEnv, syncEnvFromFile, setEnvMode } from "./env.js";
 
 const TEMPLATE = `services:
   app:
@@ -100,6 +101,120 @@ function ensureEditor() {
     styleActiveLine: true,
     placeholder: "MY_VAR=value\nOTHER_VAR=other-value",
   });
+  initEnv(() => state.envEditor);
+  initFindReplace();
+}
+
+// find/replace estilo VS Code: campo de busca em cima, campo de substituição
+// embaixo, com navegação entre ocorrências e "Replace All".
+function initFindReplace() {
+  const panel = $("#find-replace");
+  const findInput = $("#fr-find");
+  const replaceInput = $("#fr-replace");
+  const countEl = $("#fr-count");
+  let matches = [];
+  let current = -1;
+
+  const open = (focusReplace) => {
+    panel.classList.remove("hidden");
+    (focusReplace ? replaceInput : findInput).focus();
+    (focusReplace ? replaceInput : findInput).select();
+  };
+
+  const close = () => {
+    panel.classList.add("hidden");
+    clearMatches();
+    state.editor.focus();
+  };
+
+  const clearMatches = () => {
+    matches = [];
+    current = -1;
+    countEl.textContent = "";
+    state.editor.getAllMarks().forEach((m) => m.clear());
+  };
+
+  const collectMatches = () => {
+    clearMatches();
+    const query = findInput.value;
+    if (!query) return;
+    const doc = state.editor;
+    const cursor = doc.getSearchCursor(query, { line: 0, ch: 0 }, { caseFold: true });
+    while (cursor.findNext()) {
+      const from = cursor.from();
+      const to = cursor.to();
+      matches.push({ from, to });
+      doc.markText(from, to, { className: "cm-find-match" });
+    }
+    countEl.textContent = matches.length ? `${matches.length} match${matches.length > 1 ? "es" : ""}` : "No results";
+  };
+
+  const selectMatch = (index) => {
+    if (!matches.length) return;
+    current = (index + matches.length) % matches.length;
+    const m = matches[current];
+    state.editor.setSelection(m.from, m.to);
+    state.editor.scrollIntoView({ from: m.from, to: m.to }, 40);
+    countEl.textContent = `${current + 1}/${matches.length}`;
+  };
+
+  const replaceCurrent = () => {
+    if (!matches.length) return;
+    const m = matches[current];
+    state.editor.replaceRange(replaceInput.value, m.from, m.to);
+    collectMatches();
+    if (matches.length) selectMatch(Math.min(current, matches.length - 1));
+  };
+
+  const replaceAll = () => {
+    const query = findInput.value;
+    if (!query) return;
+    const doc = state.editor;
+    const cursor = doc.getSearchCursor(query, { line: 0, ch: 0 }, { caseFold: true });
+    let count = 0;
+    while (cursor.findNext()) {
+      cursor.replace(replaceInput.value);
+      count++;
+    }
+    collectMatches();
+    toast(`${count} replacement${count !== 1 ? "s" : ""} made`);
+  };
+
+  $("#btn-find").addEventListener("click", () => open(false));
+  $("#btn-replace").addEventListener("click", () => open(true));
+  $("#fr-close").addEventListener("click", close);
+  $("#fr-prev").addEventListener("click", () => selectMatch(current - 1));
+  $("#fr-next").addEventListener("click", () => selectMatch(current + 1));
+  $("#fr-replace-one").addEventListener("click", replaceCurrent);
+  $("#fr-replace-all").addEventListener("click", replaceAll);
+
+  findInput.addEventListener("input", () => {
+    collectMatches();
+    if (matches.length) selectMatch(0);
+  });
+  findInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (ev.shiftKey) selectMatch(current - 1);
+      else selectMatch(current + 1);
+    } else if (ev.key === "Escape") {
+      close();
+    }
+  });
+  replaceInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      replaceCurrent();
+    } else if (ev.key === "Escape") {
+      close();
+    }
+  });
+
+  // Ctrl+F abre busca, Ctrl+H abre substituição (como no VS Code).
+  state.editor.addKeyMap({
+    "Ctrl-F": () => { open(false); return true; },
+    "Ctrl-H": () => { open(true); return true; },
+  });
 }
 
 export async function showEditor(name, preserveTerminal = false) {
@@ -130,12 +245,29 @@ export async function showEditor(name, preserveTerminal = false) {
     state.editor.setValue(TEMPLATE);
     state.envEditor.setValue("");
   }
+  setEnvMode("fields");
+  syncEnvFromFile();
   setTimeout(() => { state.editor.refresh(); state.envEditor.refresh(); }, 0);
 }
 
 function setStackPath(path) {
   $("#stack-path").textContent = path || "";
   $("#stack-path-info").classList.toggle("hidden", !path);
+}
+
+// Normaliza os nomes de router/service do Traefik para o nome da stack,
+// evitando conflitos entre stacks que compartilham o mesmo proxy.
+function normalizeTraefikLabels(content, name) {
+  if (!content || !name) return content;
+  return content
+    .split("\n")
+    .map((line) =>
+      line.replace(
+        /(traefik\.http\.(?:routers|services)\.)[^.]+(\.)/g,
+        (_, prefix, suffix) => prefix + name + suffix
+      )
+    )
+    .join("\n");
 }
 
 export async function saveStack() {
@@ -149,9 +281,11 @@ export async function saveStack() {
   $("#btn-save-stack").disabled = true;
   $("#btn-apply").disabled = true;
   try {
+    const content = normalizeTraefikLabels(state.editor.getValue(), name);
+    state.editor.setValue(content);
     const request = {
       name,
-      content: state.editor.getValue(),
+      content,
       env_content: state.envEditor.getValue(),
     };
     const saved = state.currentStack
@@ -179,7 +313,8 @@ export async function applyStack() {
   }
   if (state.stackActionInProgress) return;
   state.stackActionInProgress = true;
-  const content = state.editor.getValue();
+  const content = normalizeTraefikLabels(state.editor.getValue(), name);
+  state.editor.setValue(content);
   const envContent = state.envEditor.getValue();
   $("#btn-save-stack").disabled = true;
   $("#btn-apply").disabled = true;

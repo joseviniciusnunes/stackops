@@ -37,11 +37,18 @@ type Manager struct {
 }
 
 // NewManager cria o gerenciador garantindo que o diretório de stacks exista.
+// O caminho é convertido para absoluto: os comandos docker compose usam
+// `cmd.Dir = stacksDir`, e um caminho relativo faria o `-f` (também relativo)
+// ser resolvido dentro do próprio diretório, dobrando o caminho.
 func NewManager(stacksDir string) (*Manager, error) {
-	if err := os.MkdirAll(stacksDir, 0o755); err != nil {
+	abs, err := filepath.Abs(stacksDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving stacks directory: %w", err)
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return nil, fmt.Errorf("creating stacks directory: %w", err)
 	}
-	return &Manager{stacksDir: stacksDir}, nil
+	return &Manager{stacksDir: abs}, nil
 }
 
 // SetDockerConfig define o diretório de config do Docker CLI (DOCKER_CONFIG)

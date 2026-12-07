@@ -7,11 +7,15 @@
   <title>StackOps</title>
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/theme/material-darker.min.css" />
-  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/yaml/yaml.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/properties/properties.min.js"></script>
+  <link rel="stylesheet" href="/vendor/codemirror/lib/codemirror.min.css" />
+  <link rel="stylesheet" href="/vendor/codemirror/theme/material-darker.min.css" />
+  <link rel="stylesheet" href="/vendor/codemirror/addon/dialog/dialog.min.css" />
+  <script src="/vendor/codemirror/lib/codemirror.min.js"></script>
+  <script src="/vendor/codemirror/mode/yaml/yaml.min.js"></script>
+  <script src="/vendor/codemirror/mode/properties/properties.min.js"></script>
+  <script src="/vendor/codemirror/addon/dialog/dialog.min.js"></script>
+  <script src="/vendor/codemirror/addon/search/searchcursor.min.js"></script>
+  <script src="/vendor/codemirror/addon/search/search.min.js"></script>
 </head>
 
 <body>
@@ -154,6 +158,26 @@
         <p id="stack-path-info" class="hint hidden">
           Internal stack directory: <code id="stack-path"></code>
         </p>
+
+        <div class="editor-toolbar">
+          <button type="button" class="btn btn-sm" id="btn-find">🔍 Find</button>
+          <button type="button" class="btn btn-sm" id="btn-replace">⇄ Replace</button>
+          <span class="editor-toolbar-hint">Ctrl+F / Ctrl+H</span>
+        </div>
+        <div class="find-replace hidden" id="find-replace">
+          <div class="fr-row">
+            <input type="text" id="fr-find" placeholder="Find" autocomplete="off" />
+            <span class="fr-count" id="fr-count"></span>
+            <button type="button" class="btn btn-sm" id="fr-prev" title="Previous match">↑</button>
+            <button type="button" class="btn btn-sm" id="fr-next" title="Next match">↓</button>
+            <button type="button" class="btn btn-sm" id="fr-close" title="Close">✕</button>
+          </div>
+          <div class="fr-row">
+            <input type="text" id="fr-replace" placeholder="Replace" autocomplete="off" />
+            <button type="button" class="btn btn-sm" id="fr-replace-one">Replace</button>
+            <button type="button" class="btn btn-sm" id="fr-replace-all">Replace All</button>
+          </div>
+        </div>
         <div class="editor-wrap">
           <textarea id="editor"></textarea>
         </div>
@@ -167,8 +191,27 @@
     image: my-image
     env_file:
       - stack.env</pre>
-        <div class="editor-wrap">
-          <textarea id="env-editor"></textarea>
+
+        <div class="env-toolbar">
+          <div class="status-toggle">
+            <span class="toggle-label" id="env-mode-label">Fields</span>
+            <label class="switch" aria-label="Toggle env editor mode">
+              <input type="checkbox" id="env-mode-toggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <span class="editor-toolbar-hint">Fields (masked) / .env file</span>
+        </div>
+
+        <div id="env-fields-panel">
+          <div id="env-fields" class="env-fields"></div>
+          <button type="button" class="btn btn-sm" id="env-add">+ Add variable</button>
+        </div>
+
+        <div id="env-file-panel" class="hidden">
+          <div class="editor-wrap">
+            <textarea id="env-editor"></textarea>
+          </div>
         </div>
       </section>
 

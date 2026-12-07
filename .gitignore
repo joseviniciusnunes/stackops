@@ -10,8 +10,8 @@ letsencrypt/
 # Ambiente local
 .env
 
-# Go
-vendor/
+# Go (apenas o vendor/ da raiz do módulo)
+/vendor/
 
 # IDE/SO
 .idea/

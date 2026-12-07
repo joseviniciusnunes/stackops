@@ -5,5 +5,5 @@ import "embed"
 
 // Files contém todos os arquivos estáticos servidos pela aplicação.
 //
-//go:embed index.html css js img
+//go:embed index.html css js img vendor
 var Files embed.FS
