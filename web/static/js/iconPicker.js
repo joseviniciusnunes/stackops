@@ -4,6 +4,24 @@ import { ICONS } from "./icons.js";
 
 let selected = "docker"; // slug do ícone selecionado (padrão: docker)
 
+// Renderiza o conteúdo SVG de um ícone: um path simples (path) ou vários
+// paths com fill/stroke próprios (paths), como o mascote do Go.
+function iconSvg(icon) {
+  if (icon.paths) {
+    return icon.paths
+      .map((p) => {
+        const attrs = [];
+        if (p.fill) attrs.push(`fill="${esc(p.fill)}"`);
+        if (p.stroke) attrs.push(`stroke="${esc(p.stroke)}"`);
+        if (p.sw) attrs.push(`stroke-width="${esc(p.sw)}"`);
+        attrs.push(`d="${esc(p.d)}"`);
+        return `<path ${attrs.join(" ")}/>`;
+      })
+      .join("");
+  }
+  return `<path fill="${esc(icon.color)}" d="${esc(icon.path)}"/>`;
+}
+
 export function initIconPicker() {
   const trigger = $("#icon-picker-trigger");
   const popover = $("#icon-picker-popover");
@@ -24,7 +42,7 @@ export function initIconPicker() {
       .map(
         ([slug, icon]) => `
         <button type="button" class="icon-option${slug === selected ? " selected" : ""}" data-slug="${esc(slug)}" title="${esc(icon.label)}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${esc(icon.color)}" d="${esc(icon.path)}"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>
         </button>`
       )
       .join("");
@@ -42,7 +60,7 @@ export function initIconPicker() {
     const preview = $("#icon-picker-preview");
     const label = $("#icon-picker-label");
     if (icon) {
-      preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${esc(icon.color)}" d="${esc(icon.path)}"/></svg>`;
+      preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>`;
       label.textContent = icon.label;
     } else {
       preview.innerHTML = "";
@@ -93,7 +111,7 @@ export function setSelectedIcon(slug) {
   const preview = $("#icon-picker-preview");
   const label = $("#icon-picker-label");
   if (icon) {
-    preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${esc(icon.color)}" d="${esc(icon.path)}"/></svg>`;
+    preview.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvg(icon)}</svg>`;
     label.textContent = icon.label;
   } else {
     preview.innerHTML = "";
