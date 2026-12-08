@@ -136,6 +136,35 @@ func TestLogsRequestAndResponseWithSensitiveDataRedacted(t *testing.T) {
 	}
 }
 
+func TestSkipsNonAPIRequests(t *testing.T) {
+	var output bytes.Buffer
+	logger := log.New(&output, "", 0)
+	handler := New(logger, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html></html>"))
+	}))
+
+	for _, target := range []string{
+		"/",
+		"/index.html",
+		"/css/app.css",
+		"/js/main.js?v=1",
+		"/img/logo.svg",
+		"/vendor/codemirror/lib/codemirror.min.js",
+		"/health-check",
+	} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
+	}
+	if output.Len() != 0 {
+		t.Fatalf("requisições fora da API não deveriam ser registradas: %s", output.String())
+	}
+
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/stacks", nil))
+	if output.Len() == 0 {
+		t.Fatal("requisições de API deveriam continuar sendo registradas")
+	}
+}
+
 func TestLogsStreamingWithoutBreakingFlush(t *testing.T) {
 	var output bytes.Buffer
 	logger := log.New(&output, "", 0)

@@ -52,6 +52,13 @@ func New(logger *log.Logger, jwtSecret []byte, st *store.Store) func(http.Handle
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Somente a API é registrada; a SPA e seus assets são servidos a cada
+			// carregamento de página e apenas poluiriam o log.
+			if !isAPIRequest(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			started := time.Now()
 			requestBody := &bodyCapture{limit: maxCapturedBody}
 			if r.Body != nil && r.Body != http.NoBody {
@@ -152,6 +159,15 @@ func sourceIP(r *http.Request) string {
 		return ""
 	}
 	return addr.Unmap().String()
+}
+
+// isAPIRequest indica se a requisição pertence à API REST, servida sob /api/.
+// Todo o restante (SPA, assets, health-check do Traefik) fica fora do log.
+func isAPIRequest(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	return r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/")
 }
 
 func requestPattern(r *http.Request) string {

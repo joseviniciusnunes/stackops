@@ -188,7 +188,7 @@ internal/
   auth/            geração/validação de tokens (SHA-256, comparação em tempo constante)
   stack/           ciclo de vida das stacks (compose, up/down/pull, streaming de logs)
   api/             API REST
-  requestlog/      logs HTTP JSON com redação de dados sensíveis
+  requestlog/      logs HTTP JSON da API com redação de dados sensíveis
   web/             handler da interface web
   entrypoint/      ajuste de UID/GID e descarte de privilégios no boot
   cron/            agendamento e execução de comandos
