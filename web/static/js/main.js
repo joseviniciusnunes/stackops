@@ -8,7 +8,7 @@ import { closeLogsModal, loadContainers } from "./containers.js";
 import { saveRegistry } from "./registries.js";
 import { openJobModal, setJobEnabled, saveJob, closeJobModal, closeRunsModal } from "./cron.js";
 import { createToken } from "./tokens.js";
-import { selectSettingsTab, addIPRule, handleIPRuleAction, saveIPRules, selfUpdate, applySwap, closeUpdateModal } from "./settings.js";
+import { selectSettingsTab, addIPRule, handleIPRuleAction, saveIPRules } from "./settings.js";
 
 $("#btn-new-stack").addEventListener("click", () => (location.hash = "#/new"));
 $("#btn-back").addEventListener("click", () => (location.hash = "#/"));
@@ -33,12 +33,6 @@ $("#btn-save-ip-rules").addEventListener("click", saveIPRules);
 $$("#view-settings .tab").forEach((t) =>
   t.addEventListener("click", () => selectSettingsTab(t.getAttribute("data-tab")))
 );
-$("#btn-self-update").addEventListener("click", selfUpdate);
-$("#btn-update-swap").addEventListener("click", applySwap);
-$("#btn-close-update").addEventListener("click", closeUpdateModal);
-$("#update-modal").addEventListener("click", (ev) => {
-  if (ev.target.id === "update-modal") closeUpdateModal();
-});
 $("#containers-filter").querySelectorAll(".filter-btn").forEach((b) =>
   b.addEventListener("click", () => {
     state.containersFilter = b.getAttribute("data-filter");

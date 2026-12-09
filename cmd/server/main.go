@@ -20,7 +20,6 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/entrypoint"
 	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"github.com/joseviniciusnunes/stackops/internal/requestlog"
-	"github.com/joseviniciusnunes/stackops/internal/selfupdate"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/version"
@@ -33,16 +32,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "entrypoint" {
 		if err := entrypoint.Run(entrypoint.Default()); err != nil {
 			log.Fatalf("entrypoint: %v", err)
-		}
-		return
-	}
-
-	// Modo self-update: executado pelo container temporário stackops-updater
-	// (identificado pela variável SELF_UPDATE=1). Não inicializa
-	// dependências — apenas executa a troca do container e encerra.
-	if os.Getenv("SELF_UPDATE") == "1" {
-		if err := selfupdate.SelfUpdate(); err != nil {
-			log.Fatalf("self-update: %v", err)
 		}
 		return
 	}

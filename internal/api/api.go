@@ -16,7 +16,6 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/docker"
 	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"github.com/joseviniciusnunes/stackops/internal/registry"
-	"github.com/joseviniciusnunes/stackops/internal/selfupdate"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/version"
@@ -87,10 +86,6 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("GET /api/containers", s.listContainers)
 	protected.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
 	protected.HandleFunc("POST /api/containers/{id}/restart", s.restartContainer)
-	protected.HandleFunc("GET /api/self-update", s.selfUpdateStatus)
-	protected.HandleFunc("POST /api/self-update", s.selfUpdate)
-	protected.HandleFunc("GET /api/self-update/logs", s.selfUpdateLogs)
-	protected.HandleFunc("POST /api/self-update/swap", s.selfUpdateSwap)
 	protected.HandleFunc("GET /api/volumes", s.listVolumes)
 	protected.HandleFunc("GET /api/disk", s.diskUsage)
 	protected.HandleFunc("GET /api/cron", s.listJobs)
@@ -1107,151 +1102,6 @@ func validateJob(req jobRequest) error {
 		return err
 	}
 	return cron.Validate(req.Schedule)
-}
-
-// --- self-update ---
-
-// selfUpdateStatus retorna o estado da atualização.
-func (s *Server) selfUpdateStatus(w http.ResponseWriter, r *http.Request) {
-	run := selfupdate.GetRun()
-	var pulling, done bool
-	var exit int
-	if run != nil {
-		_, done, exit, _ = run.Logs()
-		pulling = !done
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"pulling":   pulling,
-		"swapping":  selfupdate.IsRunning(),
-		"done":      done,
-		"exit_code": exit,
-		"version":   version.Version,
-		"commit":    version.Commit,
-	})
-}
-
-// selfUpdate inicia o pull da imagem em background.
-// O frontend abre um modal e faz polling dos logs via GET /api/self-update/logs.
-func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
-	run := selfupdate.GetRun()
-	done := true
-	if run != nil {
-		_, done, _, _ = run.Logs()
-	}
-	if !done || selfupdate.IsRunning() {
-		writeError(w, http.StatusConflict, "já existe uma atualização em andamento")
-		return
-	}
-
-	info, err := selfupdate.Discover()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	pullRun := selfupdate.StartPull(info)
-	if pullRun == nil {
-		writeError(w, http.StatusConflict, "já existe um pull em andamento")
-		return
-	}
-
-	writeJSON(w, http.StatusAccepted, map[string]string{
-		"status": "pull started",
-		"image":  info.Image,
-	})
-}
-
-// selfUpdateLogs transmite os logs do pull via SSE.
-func (s *Server) selfUpdateLogs(w http.ResponseWriter, r *http.Request) {
-	run := selfupdate.GetRun()
-	if run == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"logs": []string{},
-			"done": true,
-		})
-		return
-	}
-
-	// modo streaming SSE
-	if r.URL.Query().Get("follow") == "1" {
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming not supported"})
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("X-Accel-Buffering", "no")
-		w.WriteHeader(http.StatusOK)
-		flusher.Flush()
-
-		lastCount := 0
-		for {
-			logs, done, exitCode, _ := run.Logs()
-			if len(logs) > lastCount {
-				for i := lastCount; i < len(logs); i++ {
-					payload, _ := json.Marshal(map[string]string{"line": logs[i]})
-					if _, err := w.Write([]byte("data: ")); err != nil { return }
-					if _, err := w.Write(payload); err != nil { return }
-					if _, err := w.Write([]byte("\n\n")); err != nil { return }
-				}
-				flusher.Flush()
-				lastCount = len(logs)
-			}
-			if done {
-				payload, _ := json.Marshal(map[string]int{"exit": exitCode})
-				if _, err := w.Write([]byte("data: ")); err != nil { return }
-				if _, err := w.Write(payload); err != nil { return }
-				if _, err := w.Write([]byte("\n\n")); err != nil { return }
-				flusher.Flush()
-				return
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-	}
-
-	// modo polling simples
-	logs, done, exit, err := run.Logs()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"logs":      logs,
-		"done":      done,
-		"exit_code": exit,
-		"error":     err,
-	})
-}
-
-// selfUpdateSwap cria o container updater para fazer a troca.
-// Deve ser chamado apenas após o pull ter sido concluído com sucesso.
-func (s *Server) selfUpdateSwap(w http.ResponseWriter, r *http.Request) {
-	run := selfupdate.GetRun()
-	if run != nil {
-		_, done, exit, _ := run.Logs()
-		if !done {
-			writeError(w, http.StatusConflict, "o pull ainda não foi concluído")
-			return
-		}
-		if exit != 0 {
-			writeError(w, http.StatusConflict, "o pull falhou — não é possível fazer a troca")
-			return
-		}
-	}
-
-	info, err := selfupdate.Discover()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if err := selfupdate.SwapContainer(info); err != nil {
-		if errors.Is(err, selfupdate.ErrUpdateInProgress) {
-			writeError(w, http.StatusConflict, "já existe uma atualização em andamento")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("erro ao iniciar troca: %v", err))
-		return
-	}
-
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "swap started"})
 }
 
 // --- update via x-api-key ---
