@@ -12,6 +12,16 @@ export async function loadVersion() {
     $("#app-version").textContent = "—";
     $("#app-commit").textContent = "—";
   }
+  // carrega status da atualização
+  try {
+    const u = await api("GET", "/api/self-update");
+    const status = $("#self-update-status");
+    if (u.running) {
+      status.innerHTML = '<span style="color:var(--color-red)">●</span> Update in progress';
+    } else {
+      status.textContent = "Ready";
+    }
+  } catch (e) { /* endpoint pode não existir em versões antigas */ }
 }
 
 export function selectSettingsTab(name) {
@@ -87,6 +97,23 @@ export async function saveIPRules() {
   } finally {
     state.savingIPRules = false;
     renderIPRules();
+  }
+}
+
+export async function selfUpdate() {
+  if (!confirm("Start the self-update? The StackOps container will be recreated. The process runs in a temporary container (stackops-updater) and does not affect other services.")) return;
+  const btn = $("#btn-self-update");
+  const status = $("#self-update-status");
+  btn.disabled = true;
+  status.textContent = "Starting updater...";
+  try {
+    const res = await api("POST", "/api/self-update");
+    status.textContent = "Updater started — StackOps will be updated shortly.";
+    toast("Update started in the background");
+  } catch (e) {
+    status.textContent = e.message;
+    toast(e.message, "error");
+    btn.disabled = false;
   }
 }
 

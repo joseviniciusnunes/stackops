@@ -16,6 +16,7 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/docker"
 	"github.com/joseviniciusnunes/stackops/internal/ipfilter"
 	"github.com/joseviniciusnunes/stackops/internal/registry"
+	"github.com/joseviniciusnunes/stackops/internal/selfupdate"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
 	"github.com/joseviniciusnunes/stackops/internal/version"
@@ -86,6 +87,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("GET /api/containers", s.listContainers)
 	protected.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
 	protected.HandleFunc("POST /api/containers/{id}/restart", s.restartContainer)
+	protected.HandleFunc("GET /api/self-update", s.selfUpdateStatus)
+	protected.HandleFunc("POST /api/self-update", s.selfUpdate)
 	protected.HandleFunc("GET /api/volumes", s.listVolumes)
 	protected.HandleFunc("GET /api/disk", s.diskUsage)
 	protected.HandleFunc("GET /api/cron", s.listJobs)
@@ -1102,6 +1105,48 @@ func validateJob(req jobRequest) error {
 		return err
 	}
 	return cron.Validate(req.Schedule)
+}
+
+// --- self-update ---
+
+// selfUpdateStatus retorna o estado da última/corrente atualização.
+func (s *Server) selfUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	running := selfupdate.IsRunning()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"running":   running,
+		"version":   version.Version,
+		"commit":    version.Commit,
+		"updater":   "stackops-updater",
+	})
+}
+
+// selfUpdate inicia o updater e retorna imediatamente com 202.
+// O container updater executa a atualização em background.
+func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
+	// Proteção contra múltiplas atualizações simultâneas
+	if selfupdate.IsRunning() {
+		writeError(w, http.StatusConflict, "já existe uma atualização em andamento")
+		return
+	}
+
+	info, err := selfupdate.Discover()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := selfupdate.CreateUpdater(info); err != nil {
+		if errors.Is(err, selfupdate.ErrUpdateInProgress) {
+			writeError(w, http.StatusConflict, "já existe uma atualização em andamento")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("erro ao iniciar atualização: %v", err))
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"status": "update started",
+	})
 }
 
 // --- update via x-api-key ---

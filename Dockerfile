@@ -4,7 +4,8 @@
 FROM golang:1.24-alpine AS build
 WORKDIR /src
 
-# versão e commit injetados no binário (preenchidos pelo CI)
+# versão e commit injetados no binário (preenchidos pelo CI ou gerados
+# automaticamente com data/hora para builds locais)
 ARG VERSION=dev
 ARG COMMIT=unknown
 
@@ -12,8 +13,12 @@ COPY go.mod go.sum* ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
-    -ldflags="-s -w -X github.com/joseviniciusnunes/stackops/internal/version.Version=${VERSION} -X github.com/joseviniciusnunes/stackops/internal/version.Commit=${COMMIT}" \
+RUN V="${VERSION}" && \
+    if [ "$V" = "dev" ] || [ "$V" = "latest" ]; then \
+      V=$(date -u +%Y.%m.%d.%H%M%S); \
+    fi && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X github.com/joseviniciusnunes/stackops/internal/version.Version=${V} -X github.com/joseviniciusnunes/stackops/internal/version.Commit=${COMMIT}" \
     -o /out/stackops ./cmd/server
 
 # ---- runtime ----

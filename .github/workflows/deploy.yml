@@ -9,9 +9,6 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  # Versão da aplicação — altere aqui para lançar uma nova versão.
-  # É usada nas tags da imagem e injetada no binário (tela de configuração).
-  VERSION: "latest"
 
 jobs:
   test:
@@ -56,14 +53,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Gerar versão
+        id: version
+        run: |
+          echo "VERSION=$(date -u +%Y.%m.%d.%H%M%S)" >> "$GITHUB_OUTPUT"
+
       - name: Metadados (tags e labels)
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            # versão fixa definida em env.VERSION
-            type=raw,value=${{ env.VERSION }}
+            # versão com data/hora (ex.: 2026.12.09.152030)
+            type=raw,value=${{ steps.version.outputs.VERSION }}
+            # latest sempre no push para master
+            type=raw,value=latest
             # sha curto em todo push
             type=sha,format=short
 
@@ -76,5 +80,5 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ env.VERSION }}
+            VERSION=${{ steps.version.outputs.VERSION }}
             COMMIT=${{ github.sha }}

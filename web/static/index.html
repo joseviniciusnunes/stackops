@@ -458,6 +458,12 @@
         </div>
         <div class="tab-panel hidden" data-panel="about" role="tabpanel">
           <p class="hint">Version: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>
+          <h3 class="section-title">Self-update</h3>
+          <p class="hint">Pulls the latest image and recreates the StackOps container without affecting other services.</p>
+          <div class="row" style="margin-top: 10px;">
+            <button class="btn btn-primary" id="btn-self-update">⟳ Update StackOps</button>
+            <span id="self-update-status" class="hint">—</span>
+          </div>
         </div>
       </section>
     </main>
