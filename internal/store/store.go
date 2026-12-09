@@ -74,9 +74,9 @@ type DB struct {
 
 // Store gerencia a leitura e escrita do banco YAML com segurança de concorrência.
 type Store struct {
-	mu   sync.RWMutex
-	path string
-	db   DB
+	mu     sync.RWMutex
+	path   string
+	db     DB
 }
 
 // Open abre (ou cria) o banco de dados no caminho informado.
@@ -112,8 +112,21 @@ func (s *Store) saveLocked() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("gravar banco: %w", err)
 	}
+	// fsync do arquivo temporário: garante que os dados foram gravados em disco
+	// antes do rename, evitando perda da última operação em caso de crash.
+	tmpFd, err := os.OpenFile(tmp, os.O_RDONLY, 0)
+	if err == nil {
+		_ = tmpFd.Sync()
+		tmpFd.Close()
+	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		return fmt.Errorf("renomear banco: %w", err)
+	}
+	// fsync do diretório pai: garante que o rename seja persistido
+	// antes de retornar.
+	if dirFd, err := os.OpenFile(filepath.Dir(s.path), os.O_RDONLY, 0); err == nil {
+		_ = dirFd.Sync()
+		dirFd.Close()
 	}
 	return nil
 }
