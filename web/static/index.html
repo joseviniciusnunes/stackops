@@ -460,6 +460,7 @@
           <p class="hint">Version: <code id="app-version">—</code> · commit: <code id="app-commit">—</code></p>
           <h3 class="section-title">Self-update</h3>
           <p class="hint">Pulls the latest image and recreates the StackOps container without affecting other services.</p>
+          <p class="hint" style="color: var(--text-dim); font-style: italic;">⚠ Only works when using the <code>latest</code> image tag in docker-compose.yml.</p>
           <div class="row" style="margin-top: 10px;">
             <button class="btn btn-primary" id="btn-self-update">⟳ Update StackOps</button>
             <span id="self-update-status" class="hint">—</span>
@@ -543,6 +544,25 @@
         <button class="btn btn-ghost" id="btn-close-runs">✕</button>
       </header>
       <div id="runs-list" class="runs-list"></div>
+    </div>
+  </div>
+
+  <!-- Self-update modal -->
+  <div id="update-modal" class="modal hidden">
+    <div class="modal-box modal-box-lg">
+      <header class="modal-header">
+        <h2 id="update-modal-title">Updating StackOps</h2>
+        <button class="btn btn-ghost" id="btn-close-update">✕</button>
+      </header>
+      <div class="field">
+        <label>Step</label>
+        <p id="update-step" class="hint">Starting...</p>
+      </div>
+      <div id="update-logs" class="terminal modal-terminal modal-terminal-lg"></div>
+      <footer class="modal-footer" id="update-footer" style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
+        <button class="btn btn-primary hidden" id="btn-update-swap">⟳ Apply update</button>
+        <span id="update-footer-msg" class="hint"></span>
+      </footer>
     </div>
   </div>
 

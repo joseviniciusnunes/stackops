@@ -36,9 +36,10 @@ func main() {
 		return
 	}
 
-	// Modo self-update: executado pelo container temporário stackops-updater.
-	// Não inicializa dependências — apenas executa a atualização e encerra.
-	if len(os.Args) > 1 && os.Args[1] == "--self-update" {
+	// Modo self-update: executado pelo container temporário stackops-updater
+	// (identificado pela variável SELF_UPDATE=1). Não inicializa
+	// dependências — apenas executa a troca do container e encerra.
+	if os.Getenv("SELF_UPDATE") == "1" {
 		if err := selfupdate.SelfUpdate(); err != nil {
 			log.Fatalf("self-update: %v", err)
 		}

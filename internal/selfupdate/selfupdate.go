@@ -1,28 +1,25 @@
-// Package selfupdate gerencia a atualização automática do próprio StackOps
-// usando um container temporário (stackops-updater) que executa pull e
-// recriação do serviço sem depender do container principal.
+// Package selfupdate gerencia a atualização automática do próprio StackOps.
 //
 // Fluxo:
-//   1. O container principal recebe uma solicitação de atualização via API.
-//   2. Descobre suas próprias labels Docker (projeto, serviço, imagem, etc).
-//   3. Cria e inicia um container temporário `stackops-updater` com a mesma
-//      imagem, que executa `--self-update`.
-//   4. O updater executa `docker compose pull` e `docker compose up -d --no-deps`
-//      para recriar apenas o serviço StackOps.
-//   5. O updater verifica o novo container e encerra.
-//   6. A nova instância do StackOps assume o place.
+//   1. POST /api/self-update faz o pull da imagem com logs em tempo real via SSE.
+//   2. Após o pull, cria um container temporário (stackops-updater) que executa
+//      apenas a troca: `docker compose up -d --no-deps stackops`.
+//   3. O updater verifica o novo container e encerra.
 package selfupdate
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -34,18 +31,68 @@ const serviceName = "stackops"
 type UpdateInfo struct {
 	Image       string
 	Project     string
-	// Service é o nome do serviço no docker compose (ex.: "stackops").
 	Service     string
 	WorkingDir  string
-	ConfigFiles string // caminho(s) do compose file, separados por vírgula
+	ConfigFiles string
+}
+
+// UpdaterRun encapsula a execução do pull com buffer de logs.
+type UpdaterRun struct {
+	mu    sync.RWMutex
+	logs  []string
+	done  bool
+	exit  int
+	err   string
+}
+
+func NewRun() *UpdaterRun {
+	return &UpdaterRun{mu: sync.RWMutex{}}
+}
+
+func (r *UpdaterRun) append(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.logs = append(r.logs, line)
+}
+
+func (r *UpdaterRun) finish(code int, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.done = true
+	r.exit = code
+	if err != nil {
+		r.err = err.Error()
+	}
+}
+
+func (r *UpdaterRun) Logs() (logs []string, done bool, exit int, err string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	logs = make([]string, len(r.logs))
+	copy(logs, r.logs)
+	return logs, r.done, r.exit, r.err
 }
 
 // ErrUpdateInProgress indica que já existe uma atualização em andamento.
 var ErrUpdateInProgress = errors.New("there is already an update in progress")
 
-// --- helpers ---
+// runningRun guarda a execução atual do pull (apenas uma por vez).
+var runningRun *UpdaterRun
 
-func dockerCmd(ctx context.Context, args ...string) ([]byte, error) {
+// GetRun devolve o run atual.
+func GetRun() *UpdaterRun { return runningRun }
+
+// --- helpers docker ---
+
+func cmdTimeout() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+func longTimeout() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 10*time.Minute)
+}
+
+func dockerOutput(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -60,51 +107,9 @@ func dockerCmd(ctx context.Context, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-func cmdTimeout() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 15*time.Second)
-}
+// --- descoberta do ambiente ---
 
-func longTimeout() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 10*time.Minute)
-}
-
-// --- consulta ao container atual ---
-
-// IsRunning verifica se o container updater ainda existe e está em execução.
-func IsRunning() bool {
-	ctx, cancel := cmdTimeout()
-	defer cancel()
-	out, err := dockerCmd(ctx, "ps", "--filter", fmt.Sprintf("name=%s", updaterName),
-		"--format", "{{.State}}")
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(string(out)) == "running"
-}
-
-// RemoveStopped remove o container updater se ele existir e estiver parado.
-// Retorna ErrUpdateInProgress se ele ainda estiver em execução.
-func RemoveStopped() error {
-	ctx, cancel := cmdTimeout()
-	defer cancel()
-	out, err := dockerCmd(ctx, "ps", "-a", "--filter", fmt.Sprintf("name=%s", updaterName),
-		"--format", "{{.State}}")
-	if err != nil {
-		return nil
-	}
-	state := strings.TrimSpace(string(out))
-	if state == "" {
-		return nil
-	}
-	if state == "running" {
-		return ErrUpdateInProgress
-	}
-	_, _ = dockerCmd(ctx, "rm", "-f", updaterName)
-	return nil
-}
-
-// Discover descobre as labels e configuração do container stackops atual
-// usando docker inspect.
+// Discover descobre as labels do container stackops atual.
 func Discover() (UpdateInfo, error) {
 	ctx, cancel := cmdTimeout()
 	defer cancel()
@@ -140,9 +145,6 @@ func Discover() (UpdateInfo, error) {
 		return UpdateInfo{}, errors.New(
 			"label com.docker.compose.project.config_files não encontrada")
 	}
-	if image == "" {
-		return UpdateInfo{}, errors.New("imagem do container não encontrada")
-	}
 
 	return UpdateInfo{
 		Image:       image,
@@ -154,20 +156,118 @@ func Discover() (UpdateInfo, error) {
 }
 
 func inspectField(ctx context.Context, tmpl string) (string, error) {
-	out, err := dockerCmd(ctx, "inspect", containerName, "--format", tmpl)
+	out, err := dockerOutput(ctx, "inspect", containerName, "--format", tmpl)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-// --- container updater ---
+func BuildComposePaths(info UpdateInfo) ([]string, error) {
+	if info.ConfigFiles == "" {
+		return nil, errors.New("config_files vazio")
+	}
+	var paths []string
+	for _, f := range strings.Split(info.ConfigFiles, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" { continue }
+		paths = append(paths, filepath.Join(info.WorkingDir, f))
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("nenhum arquivo compose encontrado")
+	}
+	return paths, nil
+}
 
-// CreateUpdater cria e inicia o container updater.
-// Retorna erro se já houver um updater em execução.
-func CreateUpdater(info UpdateInfo) error {
-	if err := RemoveStopped(); err != nil {
-		return err
+// --- pull da imagem ---
+
+// StartPull inicia o pull em background e popula o UpdaterRun.
+// Se já houver um pull em andamento, retorna ErrUpdateInProgress.
+func StartPull(info UpdateInfo) *UpdaterRun {
+	if runningRun != nil {
+		_, done, _, _ := runningRun.Logs()
+		if !done {
+			return nil // já tem pull em andamento
+		}
+	}
+	run := NewRun()
+	runningRun = run
+
+	run.append("Iniciando pull da imagem " + info.Image)
+	run.append("")
+
+	go func() {
+		ctx, cancel := longTimeout()
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, "docker", "pull", info.Image)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			run.finish(-1, fmt.Errorf("stdout: %w", err))
+			return
+		}
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			run.finish(-1, fmt.Errorf("stderr: %w", err))
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			run.finish(-1, err)
+			return
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); streamOutput(stdout, run) }()
+		go func() { defer wg.Done(); streamOutput(stderr, run) }()
+		wg.Wait()
+
+		if err := cmd.Wait(); err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				run.finish(exitErr.ExitCode(), nil)
+				return
+			}
+			run.finish(-1, err)
+			return
+		}
+		run.finish(0, nil)
+	}()
+
+	return run
+}
+
+func streamOutput(r io.Reader, run *UpdaterRun) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line != "" {
+			run.append(line)
+		}
+	}
+}
+
+// --- container updater (troca) ---
+
+func IsRunning() bool {
+	ctx, cancel := cmdTimeout()
+	defer cancel()
+	out, err := dockerOutput(ctx, "ps", "--filter", fmt.Sprintf("name=%s", updaterName),
+		"--format", "{{.State}}")
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) == "running"
+}
+
+// SwapContainer cria e inicia o container updater para fazer a troca.
+// Usa `docker run -d --rm` para execução única com limpeza automática.
+// O entrypoint do container é stackops entrypoint; a variável SELF_UPDATE=1
+// faz o main.go entender que é modo auto-update.
+func SwapContainer(info UpdateInfo) error {
+	if IsRunning() {
+		return ErrUpdateInProgress
 	}
 
 	volumes := []string{
@@ -175,126 +275,58 @@ func CreateUpdater(info UpdateInfo) error {
 		fmt.Sprintf("%s:%s", info.WorkingDir, info.WorkingDir),
 	}
 
-	args := []string{"create",
+	args := []string{"run",
+		"--rm",
+		"-d",
 		"--name", updaterName,
 		"--restart", "no",
+		"-e", "SELF_UPDATE=1",
 	}
 	for _, v := range volumes {
 		args = append(args, "-v", v)
 	}
-	args = append(args, info.Image, "/app/stackops", "--self-update")
+	args = append(args, info.Image)
 
 	ctx, cancel := longTimeout()
 	defer cancel()
-	_, err := dockerCmd(ctx, args...)
+	_, err := dockerOutput(ctx, args...)
 	if err != nil {
 		return fmt.Errorf("criar container updater: %w", err)
 	}
-
-	ctx2, cancel2 := cmdTimeout()
-	defer cancel2()
-	_, err = dockerCmd(ctx2, "start", updaterName)
-	if err != nil {
-		return fmt.Errorf("iniciar container updater: %w", err)
-	}
-
 	return nil
 }
 
-// --- execução do updater ---
-
-// SelfUpdate executa a atualização dentro do container updater.
-// Chamado com o argumento --self-update.
+// SelfUpdate executa dentro do container updater (SELF_UPDATE=1).
+// Faz apenas: docker compose up -d --no-deps stackops.
 func SelfUpdate() error {
-	log.Println("self-update: iniciando atualização")
+	log.Println("self-update: iniciando troca do container")
 
-	// 1) valida acesso ao docker socket
+	// valida docker socket
 	if err := checkDocker(); err != nil {
 		return fmt.Errorf("docker socket: %w", err)
 	}
-	log.Println("self-update: docker socket ok")
 
-	// 2) descobre a configuração do container original
+	// descobre configuração
 	info, err := Discover()
 	if err != nil {
 		return fmt.Errorf("descobrir configuração: %w", err)
 	}
-	log.Printf("self-update: project=%s service=%s image=%s",
-		info.Project, info.Service, info.Image)
-	log.Printf("self-update: working_dir=%s config_files=%s",
-		info.WorkingDir, info.ConfigFiles)
 
-	// 3) monta os caminhos absolutos do(s) compose file(s)
-	var composePaths []string
-	for _, f := range strings.Split(info.ConfigFiles, ",") {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-		composePaths = append(composePaths, filepath.Join(info.WorkingDir, f))
-	}
-	if len(composePaths) == 0 {
-		return errors.New("nenhum arquivo compose encontrado")
-	}
-
-	// 4) pull da imagem
-	log.Println("self-update: pull da imagem...")
-	if err := runCompose(composePaths, info.Project, "pull", info.Service); err != nil {
-		return fmt.Errorf("pull: %w", err)
-	}
-	log.Println("self-update: pull concluído")
-
-	// 5) recria apenas o serviço stackops (sem afetar os demais serviços)
-	log.Println("self-update: recriando serviço...")
-	if err := runCompose(composePaths, info.Project,
-		"up", "-d", "--no-deps", "--force-recreate", info.Service); err != nil {
-		return fmt.Errorf("up: %w", err)
-	}
-	log.Println("self-update: serviço recriado")
-
-	// 6) aguarda o novo container iniciar
-	log.Println("self-update: aguardando novo container...")
-	for i := 0; i < 30; i++ {
-		time.Sleep(2 * time.Second)
-		state := getContainerState(containerName)
-		if state == "running" {
-			log.Println("self-update: novo container em execução — atualização concluída")
-			return nil
-		}
-	}
-	log.Println("self-update: aviso — não foi possível confirmar o estado do novo container")
-	return nil
-}
-
-func checkDocker() error {
-	ctx, cancel := cmdTimeout()
-	defer cancel()
-	_, err := dockerCmd(ctx, "version", "--format", "{{.Server.Version}}")
-	return err
-}
-
-func getContainerState(name string) string {
-	ctx, cancel := cmdTimeout()
-	defer cancel()
-	out, err := dockerCmd(ctx, "ps", "--filter", fmt.Sprintf("name=^/%s$", name),
-		"--format", "{{.State}}")
+	// monta paths do compose
+	paths, err := BuildComposePaths(info)
 	if err != nil {
-		return ""
+		return err
 	}
-	return strings.TrimSpace(string(out))
-}
 
-// runCompose executa um comando docker compose com pipes conectados ao terminal
-// para que o usuário veja o progresso em tempo real.
-func runCompose(composePaths []string, project string, args ...string) error {
+	// monta comando
 	cmdArgs := []string{"compose"}
-	for _, p := range composePaths {
+	for _, p := range paths {
 		cmdArgs = append(cmdArgs, "-f", p)
 	}
-	if project != "" {
-		cmdArgs = append(cmdArgs, "-p", project)
+	if info.Project != "" {
+		cmdArgs = append(cmdArgs, "-p", info.Project)
 	}
-	cmdArgs = append(cmdArgs, args...)
+	cmdArgs = append(cmdArgs, "up", "-d", "--no-deps", "--force-recreate", info.Service)
 
 	cmdStr := "docker " + strings.Join(cmdArgs, " ")
 	log.Println("self-update: " + cmdStr)
@@ -311,5 +343,32 @@ func runCompose(composePaths []string, project string, args ...string) error {
 		}
 		return err
 	}
+	log.Println("self-update: serviço recriado, aguardando...")
+
+	for i := 0; i < 30; i++ {
+		time.Sleep(2 * time.Second)
+		state := getContainerState(containerName)
+		if state == "running" {
+			log.Println("self-update: novo container em execução")
+			return nil
+		}
+	}
+	log.Println("self-update: aviso — estado do novo container não confirmado")
 	return nil
+}
+
+func checkDocker() error {
+	ctx, cancel := cmdTimeout()
+	defer cancel()
+	_, err := dockerOutput(ctx, "version", "--format", "{{.Server.Version}}")
+	return err
+}
+
+func getContainerState(name string) string {
+	ctx, cancel := cmdTimeout()
+	defer cancel()
+	out, err := dockerOutput(ctx, "ps", "--filter", fmt.Sprintf("name=^/%s$", name),
+		"--format", "{{.State}}")
+	if err != nil { return "" }
+	return strings.TrimSpace(string(out))
 }

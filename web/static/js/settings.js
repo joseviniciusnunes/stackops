@@ -1,4 +1,4 @@
-// Configurações: senha, regras de IP e informações da versão.
+// Configurações: senha, regras de IP, self-update e informações da versão.
 import { state } from "./state.js";
 import { $, $$, esc, toast } from "./utils.js";
 import { api } from "./api.js";
@@ -16,7 +16,7 @@ export async function loadVersion() {
   try {
     const u = await api("GET", "/api/self-update");
     const status = $("#self-update-status");
-    if (u.running) {
+    if (u.pulling || u.swapping) {
       status.innerHTML = '<span style="color:var(--color-red)">●</span> Update in progress';
     } else {
       status.textContent = "Ready";
@@ -100,21 +100,97 @@ export async function saveIPRules() {
   }
 }
 
+// --- Self-update ---
+
 export async function selfUpdate() {
-  if (!confirm("Start the self-update? The StackOps container will be recreated. The process runs in a temporary container (stackops-updater) and does not affect other services.")) return;
-  const btn = $("#btn-self-update");
-  const status = $("#self-update-status");
-  btn.disabled = true;
-  status.textContent = "Starting updater...";
+  if (!confirm("Start the update? StackOps will pull the latest image and swap the container. Other services are not affected.")) return;
+
+  const modal = $("#update-modal");
+  modal.classList.remove("hidden");
+  const step = $("#update-step");
+  const logs = $("#update-logs");
+  const swapBtn = $("#btn-update-swap");
+  const footerMsg = $("#update-footer-msg");
+  const closeBtn = $("#btn-close-update");
+
+  logs.textContent = "";
+  step.textContent = "Starting pull...";
+  swapBtn.classList.add("hidden");
+  footerMsg.textContent = "";
+  closeBtn.disabled = true;
+
   try {
     const res = await api("POST", "/api/self-update");
-    status.textContent = "Updater started — StackOps will be updated shortly.";
-    toast("Update started in the background");
+    if (res.status === "pull started") {
+      step.textContent = "Downloading image: " + res.image;
+    }
+
+    // polling dos logs
+    let lastCount = 0;
+    let pullOk = false;
+
+    while (true) {
+      const data = await api("GET", "/api/self-update/logs");
+      if (data.logs && data.logs.length > lastCount) {
+        for (let i = lastCount; i < data.logs.length; i++) {
+          logs.textContent += data.logs[i] + "\n";
+        }
+        lastCount = data.logs.length;
+        logs.scrollTop = logs.scrollHeight;
+      }
+      if (data.done) {
+        pullOk = data.exit_code === 0;
+        step.textContent = pullOk ? "✅ Image downloaded successfully" : "❌ Pull failed (exit code " + data.exit_code + ")";
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+
+    closeBtn.disabled = false;
+
+    if (pullOk) {
+      step.textContent = "✅ Image pulled — ready to swap";
+      swapBtn.classList.remove("hidden");
+      footerMsg.textContent = 'Click "Apply update" to swap the container';
+    }
+
   } catch (e) {
-    status.textContent = e.message;
-    toast(e.message, "error");
-    btn.disabled = false;
+    logs.textContent += "Error: " + e.message + "\n";
+    step.textContent = "❌ Failed";
+    closeBtn.disabled = false;
   }
+}
+
+export async function applySwap() {
+  const step = $("#update-step");
+  const logs = $("#update-logs");
+  const swapBtn = $("#btn-update-swap");
+  const footerMsg = $("#update-footer-msg");
+
+  swapBtn.disabled = true;
+  footerMsg.textContent = "Starting updater container...";
+  step.textContent = "Swapping container...";
+
+  try {
+    const res = await api("POST", "/api/self-update/swap");
+    if (res.status === "swap started") {
+      logs.textContent += "\nUpdater container started. StackOps will be recreated...\n";
+      step.textContent = "✅ Update applied — the container is being replaced";
+      footerMsg.textContent = "The page will reload automatically when the new container is ready";
+      // tenta recarregar a página após alguns segundos (o novo container vai servir)
+      setTimeout(() => { location.reload(); }, 8000);
+    }
+  } catch (e) {
+    logs.textContent += "Error: " + e.message + "\n";
+    step.textContent = "❌ Swap failed";
+    swapBtn.disabled = false;
+    footerMsg.textContent = e.message;
+  }
+}
+
+export function closeUpdateModal() {
+  $("#update-modal").classList.add("hidden");
+  $("#btn-update-swap").classList.add("hidden");
 }
 
 export function handleIPRuleAction(ev) {
