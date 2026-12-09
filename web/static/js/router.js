@@ -7,7 +7,7 @@ import { loadVolumes, loadDiskUsage } from "./volumes.js";
 import { loadJobs } from "./cron.js";
 import { loadRegistriesView } from "./registries.js";
 import { loadTokensView } from "./tokens.js";
-import { loadVersion, loadIPRules } from "./settings.js";
+import { loadVersion, loadIPRules, selectSettingsTab } from "./settings.js";
 
 export function route() {
   if (!state.loggedIn) return;
@@ -46,6 +46,12 @@ export function route() {
     loadTokensView();
   } else if (hash.startsWith("#/settings")) {
     showView("settings");
+    const tab = hash.slice("#/settings/".length);
+    if (tab === "ip-rules" || tab === "about" || tab === "security") {
+      selectSettingsTab(tab);
+    } else {
+      selectSettingsTab("security");
+    }
     loadVersion();
     loadIPRules();
   } else {

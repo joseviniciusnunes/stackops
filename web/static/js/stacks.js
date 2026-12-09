@@ -1,7 +1,7 @@
 // Ciclo de vida das stacks: listagem, editor e terminal de deploy.
 import { state } from "./state.js";
 import { $, esc, toast } from "./utils.js";
-import { api } from "./api.js";
+import { api, cachedApi, invalidateCache } from "./api.js";
 import { showView } from "./router.js";
 import { initEnv, syncEnvFromFile, setEnvMode } from "./env.js";
 import { initIconPicker, getSelectedIcon, setSelectedIcon } from "./iconPicker.js";
@@ -38,7 +38,7 @@ export async function loadStacks() {
   showView("stacks");
   const list = $("#stacks-list");
   try {
-    const stacks = await api("GET", "/api/stacks");
+    const stacks = await cachedApi("/api/stacks", 2000);
     $("#stacks-empty").classList.toggle("hidden", stacks.length > 0);
     list.innerHTML = renderStackList(stacks);
     list.querySelectorAll(".stack-row").forEach((row) => {
@@ -129,6 +129,7 @@ export async function deleteStack(name) {
   if (!confirm('Delete the stack "' + name + '"?\n\nIf it is running, its containers will be stopped before deletion.')) return;
   try {
     await api("DELETE", "/api/stacks/" + encodeURIComponent(name));
+    invalidateCache("/api/stacks");
     toast("Stack deleted");
     loadStacks();
   } catch (e) {
@@ -355,6 +356,7 @@ export async function saveStack() {
     const saved = state.currentStack
       ? await api("PUT", "/api/stacks/" + encodeURIComponent(name), request)
       : await api("POST", "/api/stacks", request);
+    invalidateCache("/api/stacks");
     state.currentStack = name;
     setStackPath(saved.path);
     const editHash = "#/edit/" + encodeURIComponent(name);

@@ -5,11 +5,15 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/joseviniciusnunes/stackops/web/static"
 )
 
 // Handler retorna o handler de arquivos estáticos com fallback para index.html (SPA).
+// cacheDuration define o tempo de cache do navegador para assets (JS, CSS, imagens).
+const cacheDuration = "max-age=31536000, immutable"
+
 func Handler() http.Handler {
 	sub, err := fs.Sub(static.Files, ".")
 	if err != nil {
@@ -28,6 +32,11 @@ func Handler() http.Handler {
 		if _, err := fs.Stat(sub, path[1:]); err != nil {
 			serveIndex(w, r, sub)
 			return
+		}
+		// assets versionados (js, css, img, vendor) com cache longo
+		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/css/") ||
+		   strings.HasPrefix(path, "/img/") || strings.HasPrefix(path, "/vendor/") {
+			w.Header().Set("Cache-Control", cacheDuration)
 		}
 		fileServer.ServeHTTP(w, r)
 	})

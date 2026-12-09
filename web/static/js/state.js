@@ -23,4 +23,12 @@ export const state = {
   logsReconnect: null,
 
   editingJobId: null,
+
+  // cache simples para evitar requisições repetidas
+  cache: {
+    stacks: null,       // { data: [...], at: timestamp }
+    containers: null,   // { data: [...], at: timestamp }
+    volumes: null,      // { data: [...], at: timestamp }
+    version: null,      // { data: {...}, at: timestamp }
+  },
 };

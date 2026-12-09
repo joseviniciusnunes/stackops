@@ -31,7 +31,15 @@ $("#ip-rule-form").addEventListener("submit", addIPRule);
 $("#ip-rules-body").addEventListener("click", handleIPRuleAction);
 $("#btn-save-ip-rules").addEventListener("click", saveIPRules);
 $$("#view-settings .tab").forEach((t) =>
-  t.addEventListener("click", () => selectSettingsTab(t.getAttribute("data-tab")))
+  t.addEventListener("click", () => {
+    const tab = t.getAttribute("data-tab");
+    const target = "#/settings/" + tab;
+    if (location.hash === target) {
+      selectSettingsTab(tab);
+    } else {
+      location.hash = target;
+    }
+  })
 );
 $("#containers-filter").querySelectorAll(".filter-btn").forEach((b) =>
   b.addEventListener("click", () => {
