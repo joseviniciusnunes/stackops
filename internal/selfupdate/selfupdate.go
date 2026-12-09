@@ -171,7 +171,13 @@ func BuildComposePaths(info UpdateInfo) ([]string, error) {
 	for _, f := range strings.Split(info.ConfigFiles, ",") {
 		f = strings.TrimSpace(f)
 		if f == "" { continue }
-		paths = append(paths, filepath.Join(info.WorkingDir, f))
+		// Se o caminho já for absoluto, usa direto.
+		// Caso contrário, junta com o working_dir.
+		if strings.HasPrefix(f, "/") {
+			paths = append(paths, f)
+		} else {
+			paths = append(paths, filepath.Join(info.WorkingDir, f))
+		}
 	}
 	if len(paths) == 0 {
 		return nil, errors.New("nenhum arquivo compose encontrado")
@@ -262,25 +268,32 @@ func IsRunning() bool {
 }
 
 // SwapContainer cria e inicia o container updater para fazer a troca.
-// Usa `docker run -d --rm` para execução única com limpeza automática.
-// O entrypoint do container é stackops entrypoint; a variável SELF_UPDATE=1
-// faz o main.go entender que é modo auto-update.
+// O container fica com `--restart no` e sem `--rm` para permitir
+// diagnóstico via `docker logs stackops-updater` em caso de falha.
 func SwapContainer(info UpdateInfo) error {
 	if IsRunning() {
 		return ErrUpdateInProgress
 	}
+
+	// monta COMPOSE_FILE com os paths absolutos
+	var composeFileParts []string
+	paths, err := BuildComposePaths(info)
+	if err == nil {
+		composeFileParts = paths
+	}
+	composeFile := strings.Join(composeFileParts, ":")
 
 	volumes := []string{
 		"/var/run/docker.sock:/var/run/docker.sock",
 		fmt.Sprintf("%s:%s", info.WorkingDir, info.WorkingDir),
 	}
 
-	args := []string{"run",
-		"--rm",
-		"-d",
+	args := []string{"create",
 		"--name", updaterName,
 		"--restart", "no",
 		"-e", "SELF_UPDATE=1",
+		"-e", fmt.Sprintf("COMPOSE_PROJECT_NAME=%s", info.Project),
+		"-e", fmt.Sprintf("COMPOSE_FILE=%s", composeFile),
 	}
 	for _, v := range volumes {
 		args = append(args, "-v", v)
@@ -289,57 +302,52 @@ func SwapContainer(info UpdateInfo) error {
 
 	ctx, cancel := longTimeout()
 	defer cancel()
-	_, err := dockerOutput(ctx, args...)
+	_, err = dockerOutput(ctx, args...)
 	if err != nil {
 		return fmt.Errorf("criar container updater: %w", err)
+	}
+
+	// inicia o container
+	ctx2, cancel2 := cmdTimeout()
+	defer cancel2()
+	_, err = dockerOutput(ctx2, "start", updaterName)
+	if err != nil {
+		return fmt.Errorf("iniciar container updater: %w", err)
 	}
 	return nil
 }
 
 // SelfUpdate executa dentro do container updater (SELF_UPDATE=1).
-// Faz apenas: docker compose up -d --no-deps stackops.
+// As variáveis COMPOSE_PROJECT_NAME e COMPOSE_FILE são passadas via env
+// para o docker compose encontrar o projeto sem precisar de -f / -p.
 func SelfUpdate() error {
 	log.Println("self-update: iniciando troca do container")
 
-	// valida docker socket
 	if err := checkDocker(); err != nil {
 		return fmt.Errorf("docker socket: %w", err)
 	}
+	log.Println("self-update: docker socket ok")
 
-	// descobre configuração
-	info, err := Discover()
-	if err != nil {
-		return fmt.Errorf("descobrir configuração: %w", err)
-	}
+	// Remove o container antigo para não conflitar com a recriação
+	log.Println("self-update: removendo container antigo...")
+	rmCtx, rmCancel := cmdTimeout()
+	defer rmCancel()
+	_, _ = dockerOutput(rmCtx, "rm", "-f", containerName)
+	log.Println("self-update: container antigo removido")
 
-	// monta paths do compose
-	paths, err := BuildComposePaths(info)
-	if err != nil {
-		return err
-	}
-
-	// monta comando
-	cmdArgs := []string{"compose"}
-	for _, p := range paths {
-		cmdArgs = append(cmdArgs, "-f", p)
-	}
-	if info.Project != "" {
-		cmdArgs = append(cmdArgs, "-p", info.Project)
-	}
-	cmdArgs = append(cmdArgs, "up", "-d", "--no-deps", "--force-recreate", info.Service)
-
-	cmdStr := "docker " + strings.Join(cmdArgs, " ")
-	log.Println("self-update: " + cmdStr)
-
+	// Recria o serviço usando COMPOSE_PROJECT_NAME e COMPOSE_FILE
+	// que foram passados como env vars no docker run do updater.
+	// Usa --no-deps para não tocar nos outros serviços.
+	log.Println("self-update: recriando serviço...")
 	ctx, cancel := longTimeout()
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", cmdArgs...)
+	cmd := exec.CommandContext(ctx, "docker", "compose", "up", "-d", "--no-deps", "--force-recreate", serviceName)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			return fmt.Errorf("comando retornou código %d", exitErr.ExitCode())
+			return fmt.Errorf("compose up retornou código %d", exitErr.ExitCode())
 		}
 		return err
 	}

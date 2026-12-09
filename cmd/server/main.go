@@ -23,6 +23,7 @@ import (
 	"github.com/joseviniciusnunes/stackops/internal/selfupdate"
 	"github.com/joseviniciusnunes/stackops/internal/stack"
 	"github.com/joseviniciusnunes/stackops/internal/store"
+	"github.com/joseviniciusnunes/stackops/internal/version"
 	"github.com/joseviniciusnunes/stackops/internal/web"
 )
 
@@ -124,7 +125,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("stackops ouvindo em %s (domínio: %s)", cfg.Addr, cfg.Domain)
+		log.Printf("stackops %s ouvindo em %s (domínio: %s)", version.Version, cfg.Addr, cfg.Domain)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("erro no servidor http: %v", err)
 		}
