@@ -263,6 +263,21 @@ func (s *Store) ListTokens(stack string) []Token {
 	return out
 }
 
+// ListAllTokens retorna todos os tokens de todas as stacks, ordenados por stack e criação.
+func (s *Store) ListAllTokens() []Token {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Token, len(s.db.Tokens))
+	copy(out, s.db.Tokens)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Stack != out[j].Stack {
+			return out[i].Stack < out[j].Stack
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out
+}
+
 // DeleteToken remove um token pelo ID.
 func (s *Store) DeleteToken(id string) error {
 	s.mu.Lock()

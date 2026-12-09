@@ -9,29 +9,28 @@ export async function loadTokensView() {
     const stacks = await api("GET", "/api/stacks");
     const sel = $("#token-stack");
     sel.innerHTML = stacks.map((s) => '<option value="' + esc(s.name) + '">' + esc(s.name) + "</option>").join("");
-    await refreshTokensTable(stacks);
+    await refreshTokensTable();
   } catch (e) {
     toast(e.message, "error");
   }
 }
 
-async function refreshTokensTable(stacks) {
+async function refreshTokensTable() {
   const body = $("#tokens-body");
-  const rows = [];
-  for (const s of stacks) {
-    const tokens = await api("GET", "/api/stacks/" + encodeURIComponent(s.name) + "/tokens");
-    tokens.forEach((t) =>
-      rows.push(
-        '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("en-US")) +
-        '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revoke</button></td></tr>'
-      )
+  try {
+    const tokens = await api("GET", "/api/tokens");
+    const rows = tokens.map((t) =>
+      '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("en-US")) +
+      '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revoke</button></td></tr>'
     );
+    body.innerHTML = rows.join("");
+    $("#tokens-empty").classList.toggle("hidden", rows.length > 0);
+    body.querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => revokeToken(b.getAttribute("data-stack"), b.getAttribute("data-id")))
+    );
+  } catch (e) {
+    toast(e.message, "error");
   }
-  body.innerHTML = rows.join("");
-  $("#tokens-empty").classList.toggle("hidden", rows.length > 0);
-  body.querySelectorAll("button").forEach((b) =>
-    b.addEventListener("click", () => revokeToken(b.getAttribute("data-stack"), b.getAttribute("data-id")))
-  );
 }
 
 export async function createToken() {
@@ -44,8 +43,7 @@ export async function createToken() {
     const t = await api("POST", "/api/stacks/" + encodeURIComponent(name) + "/tokens");
     $("#new-token-box").classList.remove("hidden");
     $("#new-token-value").textContent = t.token;
-    const stacks = await api("GET", "/api/stacks");
-    await refreshTokensTable(stacks);
+    await refreshTokensTable();
   } catch (e) {
     toast(e.message, "error");
   }
@@ -56,8 +54,7 @@ async function revokeToken(stackName, id) {
   try {
     await api("DELETE", "/api/stacks/" + encodeURIComponent(stackName) + "/tokens/" + encodeURIComponent(id));
     toast("Token revoked");
-    const stacks = await api("GET", "/api/stacks");
-    await refreshTokensTable(stacks);
+    await refreshTokensTable();
   } catch (e) {
     toast(e.message, "error");
   }

@@ -214,6 +214,23 @@ func TestStackAtivaPorPadraoEToggle(t *testing.T) {
 	}
 }
 
+func TestListAllTokens(t *testing.T) {
+	s := openTemp(t)
+	_, _ = s.UpsertStack(Stack{Name: "app", Content: "v1"})
+	_, _ = s.UpsertStack(Stack{Name: "web", Content: "v2"})
+	_ = s.AddToken(Token{ID: "t1", Stack: "app", TokenHash: "h1"})
+	_ = s.AddToken(Token{ID: "t2", Stack: "web", TokenHash: "h2"})
+
+	all := s.ListAllTokens()
+	if len(all) != 2 {
+		t.Fatalf("esperava 2 tokens, obteve %d", len(all))
+	}
+	// ordem: app antes de web
+	if all[0].Stack != "app" || all[1].Stack != "web" {
+		t.Fatalf("ordem inesperada: %+v", all)
+	}
+}
+
 func TestTokenDuplicado(t *testing.T) {
 	s := openTemp(t)
 	_ = s.AddToken(Token{ID: "t1", Stack: "app", TokenHash: "h"})

@@ -78,6 +78,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	protected.HandleFunc("POST /api/stacks/{name}/recreate", s.recreateStack)
 	protected.HandleFunc("PUT /api/stacks/{name}/status", s.setStackStatus)
 	protected.HandleFunc("GET /api/stacks/{name}/logs", s.stackLogs)
+	protected.HandleFunc("GET /api/tokens", s.listAllTokens)
 	protected.HandleFunc("GET /api/stacks/{name}/tokens", s.listTokens)
 	protected.HandleFunc("POST /api/stacks/{name}/tokens", s.createToken)
 	protected.HandleFunc("DELETE /api/stacks/{name}/tokens/{id}", s.deleteToken)
@@ -683,6 +684,15 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tokens := s.Store.ListTokens(name)
+	out := make([]tokenResponse, 0, len(tokens))
+	for _, tk := range tokens {
+		out = append(out, toTokenResponse(tk))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) listAllTokens(w http.ResponseWriter, r *http.Request) {
+	tokens := s.Store.ListAllTokens()
 	out := make([]tokenResponse, 0, len(tokens))
 	for _, tk := range tokens {
 		out = append(out, toTokenResponse(tk))

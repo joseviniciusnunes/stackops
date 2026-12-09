@@ -919,6 +919,58 @@ func TestCronJobTimeoutObrigatorio(t *testing.T) {
 	}
 }
 
+func TestListAllTokens(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+	client := loginAs(t, srv, ts, "admin", "admin")
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack app: %v", err)
+	}
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "web", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack web: %v", err)
+	}
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "api", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack api: %v", err)
+	}
+
+	// cria tokens para duas stacks
+	_, tk1, err := auth.CreateToken(srv.Store, "app")
+	if err != nil {
+		t.Fatalf("CreateToken app: %v", err)
+	}
+	_, tk2, err := auth.CreateToken(srv.Store, "web")
+	if err != nil {
+		t.Fatalf("CreateToken web: %v", err)
+	}
+
+	res, err := client.Get(ts.URL + "/api/tokens")
+	if err != nil {
+		t.Fatalf("GET /api/tokens: %v", err)
+	}
+	var tokens []tokenResponse
+	if err := json.NewDecoder(res.Body).Decode(&tokens); err != nil {
+		t.Fatalf("decode tokens: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d", res.StatusCode)
+	}
+	// deve retornar os 2 tokens, um de cada stack
+	if len(tokens) != 2 {
+		t.Fatalf("esperava 2 tokens, obteve %d: %+v", len(tokens), tokens)
+	}
+	// verifica que veio o de app e o de web
+	var appOk, webOk bool
+	for _, tk := range tokens {
+		if tk.ID == tk1.ID { appOk = true }
+		if tk.ID == tk2.ID { webOk = true }
+	}
+	if !appOk || !webOk {
+		t.Fatalf("tokens inesperados: %+v", tokens)
+	}
+}
+
 func TestRegistriesCRUDComDockerFalso(t *testing.T) {
 	srv, ts := newTestServer(t)
 	defer ts.Close()
