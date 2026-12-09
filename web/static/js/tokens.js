@@ -15,12 +15,18 @@ export async function loadTokensView() {
   }
 }
 
+function fmtDate(dateStr) {
+  if (!dateStr) return "—";
+  return new Date(dateStr).toLocaleString("en-US");
+}
+
 async function refreshTokensTable() {
   const body = $("#tokens-body");
   try {
     const tokens = await api("GET", "/api/tokens");
     const rows = tokens.map((t) =>
-      '<tr><td>' + esc(t.stack) + "</td><td>" + esc(new Date(t.created_at).toLocaleString("en-US")) +
+      '<tr><td>' + esc(t.stack) + "</td><td>" + esc(fmtDate(t.created_at)) +
+      "</td><td>" + esc(fmtDate(t.last_used_at)) +
       '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(t.id) + '" data-stack="' + esc(t.stack) + '">Revoke</button></td></tr>'
     );
     body.innerHTML = rows.join("");

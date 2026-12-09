@@ -34,10 +34,11 @@ type Stack struct {
 // Token representa uma credencial de API (x-api-key) vinculada a uma stack.
 // Tokens não expiram.
 type Token struct {
-	ID        string    `yaml:"id"`
-	Stack     string    `yaml:"stack"`
-	TokenHash string    `yaml:"token_hash"`
-	CreatedAt time.Time `yaml:"created_at"`
+	ID         string     `yaml:"id"`
+	Stack      string     `yaml:"stack"`
+	TokenHash  string     `yaml:"token_hash"`
+	CreatedAt  time.Time  `yaml:"created_at"`
+	LastUsedAt *time.Time `yaml:"last_used_at,omitempty"`
 }
 
 // User representa um usuário da interface web.
@@ -295,6 +296,24 @@ func (s *Store) DeleteToken(id string) error {
 func (s *Store) FindTokenByHash(hash string) (Token, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.findTokenByHashLocked(hash)
+}
+
+// TouchToken atualiza a data do último uso de um token identificado pelo hash.
+func (s *Store) TouchToken(hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.db.Tokens {
+		if s.db.Tokens[i].TokenHash == hash {
+			now := time.Now().UTC()
+			s.db.Tokens[i].LastUsedAt = &now
+			return s.saveLocked()
+		}
+	}
+	return ErrNotFound
+}
+
+func (s *Store) findTokenByHashLocked(hash string) (Token, error) {
 	for _, tk := range s.db.Tokens {
 		if tk.TokenHash == hash {
 			return tk, nil

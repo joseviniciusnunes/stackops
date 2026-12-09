@@ -668,13 +668,18 @@ var fmtSscan = func(s string, v *int) (int, error) {
 // --- tokens ---
 
 type tokenResponse struct {
-	ID        string `json:"id"`
-	Stack     string `json:"stack"`
-	CreatedAt string `json:"created_at"`
+	ID         string `json:"id"`
+	Stack      string `json:"stack"`
+	CreatedAt  string `json:"created_at"`
+	LastUsedAt string `json:"last_used_at,omitempty"`
 }
 
 func toTokenResponse(tk store.Token) tokenResponse {
-	return tokenResponse{ID: tk.ID, Stack: tk.Stack, CreatedAt: tk.CreatedAt.Format("2006-01-02T15:04:05Z07:00")}
+	resp := tokenResponse{ID: tk.ID, Stack: tk.Stack, CreatedAt: tk.CreatedAt.Format("2006-01-02T15:04:05Z07:00")}
+	if tk.LastUsedAt != nil {
+		resp.LastUsedAt = tk.LastUsedAt.Format("2006-01-02T15:04:05Z07:00")
+	}
+	return resp
 }
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
@@ -1111,6 +1116,8 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid or missing token")
 		return
 	}
+	// registra o uso do token
+	_ = s.Store.TouchToken(auth.HashToken(apiKey))
 	st, err := s.Store.GetStack(name)
 	if err != nil {
 		storeErr(w, err)
