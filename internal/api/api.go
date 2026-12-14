@@ -1106,9 +1106,14 @@ func validateJob(req jobRequest) error {
 
 // --- update via x-api-key ---
 
-// deployByToken executa o deploy e transmite cada linha do terminal como texto
-// simples, para que pipelines exibam o progresso em tempo real. A stack é
-// identificada pelo próprio token (x-api-key).
+// deployByToken executa o deploy da stack identificada pelo token (x-api-key).
+//
+// Por padrão a resposta é enviada ao final da operação: o corpo traz o output
+// do terminal e o status HTTP é 500 quando o comando falha, para que pipelines
+// (ex.: GitHub Actions) detectem a falha com `curl --fail-with-body`.
+//
+// Com ?stream=1 o output é transmitido em tempo real e o status é sempre 200;
+// nesse modo o cliente deve checar a última linha do stream ("erro: ...").
 func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.Header.Get("x-api-key")
 	name, ok := auth.ResolveStack(s.Store, apiKey)
@@ -1128,15 +1133,48 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 	if !st.Active {
 		op = stack.OpPullOnly
 	}
-	run, err := s.Manager.Start(s.Runner, name, op)
+	if r.URL.Query().Get("stream") == "1" {
+		s.streamDeploy(w, name, op)
+		return
+	}
+	s.runDeploy(w, name, op)
+}
+
+// runDeploy executa a operação e responde ao final, com status de erro quando
+// o comando falha.
+func (s *Server) runDeploy(w http.ResponseWriter, name string, op stack.Operation) {
+	run, err := s.Manager.StartSync(s.Runner, name, op)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
+	status := run.Status()
+	logs, _ := run.Logs(0)
 
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no") // desabilita buffer em proxies (nginx/traefik)
+	code := http.StatusOK
+	if status.ExitCode != 0 || status.Err != "" {
+		code = http.StatusInternalServerError
+	}
+	w.WriteHeader(code)
+	for _, l := range logs {
+		_, _ = fmt.Fprintln(w, l.Line)
+	}
+}
+
+// streamDeploy transmite o output em tempo real. O status é sempre 200 porque
+// o cabeçalho HTTP é enviado antes do término da operação.
+func (s *Server) streamDeploy(w http.ResponseWriter, name string, op stack.Operation) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming not supported")
+		return
+	}
+	run, err := s.Manager.Start(s.Runner, name, op)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1157,8 +1195,7 @@ func (s *Server) deployByToken(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = next
 
-		status := run.Status()
-		if !status.Running {
+		if !run.Status().Running {
 			flusher.Flush()
 			return
 		}

@@ -95,33 +95,39 @@ no painel também faz `docker logout`, desautenticando os pulls.
 ## Atualização remota de uma stack (CI/CD)
 
 ```bash
-curl -X POST -H "x-api-key: SEU_TOKEN" https://$DOMAIN/api/deploy
+curl --fail-with-body -X POST -H "x-api-key: SEU_TOKEN" https://$DOMAIN/api/deploy
 ```
 
 O token é gerado na tela **Tokens** da interface, não expira, e é armazenado apenas como hash SHA-256.
 
-A resposta é um **stream NDJSON** (um JSON por linha) com o terminal do deploy em tempo real — ideal para GitHub Actions. A última linha tem `done: true` com o resultado:
+A resposta traz o output do terminal do deploy e **só é enviada ao final da
+operação**. Quando o comando falha, o status HTTP é `500` e o corpo contém o
+erro — use `curl --fail-with-body` para que o pipeline (ex.: GitHub Actions)
+falhe junto:
 
 ```
-{"time":"...","stream":"system","line":"$ docker compose -p app ... pull"}
-{"time":"...","stream":"stderr","line":" Image nginx:alpine Pulled "}
-{"done":true,"op":"update","exit_code":0,"success":true}
+$ stackops update app
+$ docker compose -p app -f /data/stacks/app/docker-compose.yml pull
+Error response from daemon: denied
+erro: command finished with exit code 18
 ```
 
-Exemplo de step no GitHub Actions (falha o job se o deploy falhar):
+Para acompanhar o progresso em tempo real, use `?stream=1`. Nesse modo o status
+é sempre `200` (o cabeçalho é enviado antes do término) e a falha aparece na
+última linha do stream (`erro: ...`):
+
+```bash
+curl -sN -X POST -H "x-api-key: SEU_TOKEN" "https://$DOMAIN/api/deploy?stream=1"
+```
+
+Exemplo de step no GitHub Actions:
 
 ```yaml
 - name: Deploy
   run: |
-    curl -sN -X POST -H "x-api-key: ${{ secrets.STACKOPS_TOKEN }}" \
-      https://stackops.seudominio.com.br/api/deploy | \
-    while IFS= read -r line; do
-      echo "$line" | jq -r 'if .done then empty else .line end'
-      done=$(echo "$line" | jq -r '.done // false')
-      if [ "$done" = "true" ]; then
-        echo "$line" | jq -e '.success' > /dev/null || exit 1
-      fi
-    done
+    curl --fail-with-body -sS -X POST \
+      -H "x-api-key: ${{ secrets.STACKOPS_TOKEN }}" \
+      https://stackops.seudominio.com.br/api/deploy
 ```
 
 ## Desenvolvimento local

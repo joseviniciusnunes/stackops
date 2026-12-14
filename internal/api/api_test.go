@@ -575,6 +575,71 @@ func TestDeployIdentificaStackPeloToken(t *testing.T) {
 	}
 }
 
+// TestDeployFalhoRetornaErro garante que uma falha no comando docker não seja
+// reportada como sucesso: o status HTTP precisa indicar o erro para que o
+// pipeline (curl --fail-with-body) falhe junto.
+func TestDeployFalhoRetornaErro(t *testing.T) {
+	srv, ts := newTestServer(t)
+	defer ts.Close()
+
+	if _, err := srv.Store.UpsertStack(store.Stack{Name: "app", Content: composeValido}); err != nil {
+		t.Fatalf("UpsertStack: %v", err)
+	}
+	if err := srv.Manager.WriteCompose("app", composeValido); err != nil {
+		t.Fatalf("WriteCompose: %v", err)
+	}
+	raw, _, err := auth.CreateToken(srv.Store, "app")
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+
+	// docker falso que sempre falha, simulando um pull negado pelo registry
+	bin := t.TempDir()
+	script := bin + "/docker"
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'Error response from daemon: denied' >&2\nexit 18\n"), 0o755); err != nil {
+		t.Fatalf("criar docker falso: %v", err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/deploy", nil)
+	req.Header.Set("x-api-key", raw)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST deploy: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("falha no comando deveria retornar 500, obteve %d", res.StatusCode)
+	}
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("ler corpo: %v", err)
+	}
+	if !strings.Contains(string(body), "exit code 18") {
+		t.Fatalf("corpo deveria conter o erro do comando: %s", body)
+	}
+
+	// modo stream: o status é 200 (cabeçalho enviado antes do término), mas o
+	// erro precisa aparecer no output
+	req, _ = http.NewRequest("POST", ts.URL+"/api/deploy?stream=1", nil)
+	req.Header.Set("x-api-key", raw)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST deploy stream: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("stream deveria retornar 200, obteve %d", res.StatusCode)
+	}
+	body, err = io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("ler stream: %v", err)
+	}
+	if !strings.Contains(string(body), "exit code 18") {
+		t.Fatalf("stream deveria conter o erro do comando: %s", body)
+	}
+}
+
 func TestTokensCRUD(t *testing.T) {
 	srv, ts := newTestServer(t)
 	defer ts.Close()
@@ -963,8 +1028,12 @@ func TestListAllTokens(t *testing.T) {
 	// verifica que veio o de app e o de web
 	var appOk, webOk bool
 	for _, tk := range tokens {
-		if tk.ID == tk1.ID { appOk = true }
-		if tk.ID == tk2.ID { webOk = true }
+		if tk.ID == tk1.ID {
+			appOk = true
+		}
+		if tk.ID == tk2.ID {
+			webOk = true
+		}
 	}
 	if !appOk || !webOk {
 		t.Fatalf("tokens inesperados: %+v", tokens)
